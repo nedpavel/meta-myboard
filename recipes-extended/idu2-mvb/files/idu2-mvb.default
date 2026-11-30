@@ -27,10 +27,12 @@
 #   --db-socket PFAD   Socket von MariaDB (Vorgabe /var/lib/mysql/mysql.sock)
 #   --bild-wartezeit S nach einem Wechsel der Bildnummer (XScreenNum) so
 #                      lange warten, bevor der Softkey hinausgeht (Vorgabe
-#                      0.15; sicher waeren rund 1.5 - Port 498 hat 1024 ms
+#                      0.3; sicher waeren rund 1.5 - Port 498 hat 1024 ms
 #                      Zyklus). Beispiel: OPTIONEN="--bild-wartezeit 1.5"
+#   --md-takt MS       empfangene Message-Frames alle MS ms abholen (Vorgabe 64)
+#   --md-takt-dds MS   ebenso waehrend einer DDS-Abfrage (Vorgabe 50)
 #   --db-takt MS       Source-Zeilen von icn.mvb_prozessdaten alle MS ms auf
-#                      Werte der Applikation pruefen (Vorgabe 10)
+#                      Werte der Applikation pruefen (Vorgabe 20)
 #
 # Beispiel: OPTIONEN="--rolle IDU1"
 # Nach einer Aenderung: systemctl restart idu2-mvb

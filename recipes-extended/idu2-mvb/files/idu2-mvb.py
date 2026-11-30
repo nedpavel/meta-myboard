@@ -50,11 +50,11 @@ in wert_text:
 
 Fuer einen Softkey mit Bildnummer (SOFTKEY_BILD) setzt der Dienst wie
 beim Befehl "softkey" zuerst IDU2-XScreenNum; war es eine andere Nummer,
-geht der Softkey erst --bild-wartezeit s spaeter hinaus (Vorgabe 0,15 s),
+geht der Softkey erst --bild-wartezeit s spaeter hinaus (Vorgabe 0,3 s),
 und sein Loslassen ebenso viel spaeter (Pulslaenge bleibt). So lange
 laesst er den Wert der Applikation in der Zeile stehen.
 
-Ein Thread liest die Zeilen alle --db-takt ms (Vorgabe 10). Weicht ein
+Ein Thread liest die Zeilen alle --db-takt ms (Vorgabe 20). Weicht ein
 Wert von dem ab, den der Dienst zuletzt in die Zeile geschrieben hat, hat
 ihn die Applikation geaendert. Die Hauptschleife setzt ihn wie "setzen"
 und sendet den Port sofort; danach stehen der gesendete Wert und roh in
@@ -147,7 +147,7 @@ Optionen (auch ueber OPTIONEN in /etc/default/idu2-mvb):
                        hoechstens 25)
     --softkey-dauer S  Dauer eines Softkey-Pulses (Vorgabe 1 s)
     --bild-wartezeit S nach einem Wechsel der Bildnummer so lange warten,
-                       bevor der Softkey hinausgeht (Vorgabe 0.15; sicher
+                       bevor der Softkey hinausgeht (Vorgabe 0.3; sicher
                        waeren rund 1.5, Port 498 hat 1024 ms Zyklus)
     --ohne-pd          Sink-Ports nicht einrichten, keine Prozessdaten
     --signale PFAD     Signalliste (Vorgabe /usr/share/idu2-mvb/
@@ -155,7 +155,11 @@ Optionen (auch ueber OPTIONEN in /etc/default/idu2-mvb):
     --ohne-db          nichts in MariaDB speichern (DDS und Prozessdaten)
     --db-socket PFAD   Socket von MariaDB (Vorgabe /var/lib/mysql/mysql.sock)
     --db-takt MS       Source-Zeilen der Tabelle alle MS Millisekunden auf
-                       Werte der Applikation pruefen (Vorgabe 10)
+                       Werte der Applikation pruefen (Vorgabe 20)
+    --md-takt MS       empfangene Message-Frames alle MS Millisekunden aus dem
+                       Ring des Treibers abholen (Vorgabe 64)
+    --md-takt-dds MS   ebenso, solange eine DDS-Abfrage laeuft oder eine
+                       Verbindung zu DIA1 offen ist (Vorgabe 50)
 
 Eine Anfrage ueber den Socket kann die Anzahl mit "anzahl" ueberschreiben.
 """
@@ -287,9 +291,14 @@ SOFTKEY_BILD = {kurz: bild for bild, kurze in (
 # Wartezeit nach einem Wechsel der Bildnummer, bevor der Softkey hinausgeht
 # (--bild-wartezeit). Sicher waere ein Zyklus ihres Ports plus Nachlauf -
 # den Port 498 holt der Busmaster nur alle 1024 ms ab, also rund 1,5 s.
-# Gewaehlt ist ein Zehntel davon: der Softkey kommt schneller, kann FLG2N
+# Gewaehlt ist ein Fuenftel davon: der Softkey kommt schneller, kann FLG2N
 # aber noch mit der alten Nummer erreichen.
-BILD_WARTEN = 0.15
+BILD_WARTEN = 0.3
+# Takt, in dem die Hauptschleife empfangene Message-Frames aus dem Ring des
+# Treibers abholt (der Treiber nimmt sie per Interrupt an): waehrend einer
+# DDS-Abfrage bzw. offenen Verbindung zu DIA1 und sonst
+MD_TAKT_DDS = 0.05
+MD_TAKT = 0.064
 DSW_MD = 0x1000
 CTRL_CLEAR, CTRL_LINE_A = 0x03, 0x08
 
@@ -471,7 +480,8 @@ def parse_args(argv):
          "alle": True, "socket": SOCK, "anzahl": 16, "db": True,
          "db_socket": DB_SOCK, "rolle": "IDU2", "pd": True,
          "signale": SIGNALE, "werte": [], "werte_datei": WERTE,
-         "softkey_dauer": 1.0, "db_takt": 0.01, "bild_warten": BILD_WARTEN}
+         "softkey_dauer": 1.0, "db_takt": 0.02, "bild_warten": BILD_WARTEN,
+         "md_takt": MD_TAKT, "md_takt_dds": MD_TAKT_DDS}
     i = 1
     while i < len(argv):
         a = argv[i]
@@ -523,6 +533,12 @@ def parse_args(argv):
             o["bild_warten"] = float(argv[i])
             if not 0 <= o["bild_warten"] <= 5:
                 log("--bild-wartezeit muss zwischen 0 und 5 s liegen")
+                sys.exit(2)
+        elif a in ("--md-takt", "--md-takt-dds"):
+            i += 1
+            o[a[2:].replace("-", "_")] = float(argv[i]) / 1000
+            if not 0.001 <= o[a[2:].replace("-", "_")] <= 1:
+                log("%s muss zwischen 1 und 1000 ms liegen" % a)
                 sys.exit(2)
         elif a == "--db-takt":
             i += 1
@@ -1107,6 +1123,7 @@ class PdVonDb:
     def laufen(self):
         db, gestoert, gemeldet = None, False, {}
         summe, voll_um, nochmal = None, 0.0, True
+        wiederholt = False
         naechste = time.monotonic()
         while True:
             # fester Takt; wer mehr als einen Takt hinterher ist, holt
@@ -1153,7 +1170,7 @@ class PdVonDb:
                 continue
             summe, voll_um, nochmal = neu, time.monotonic(), False
             jetzt = time.monotonic()
-            wecken = False
+            wecken = sofort = False
             for port, name, wert, text, roh in zeilen:
                 s = self.signale.get(name)
                 k = (port, name)
@@ -1162,6 +1179,10 @@ class PdVonDb:
                     continue
                 if bekannt is None or nachher.get(k) != bekannt:
                     nochmal = True              # beim naechsten Takt
+                    # in_db aenderte sich waehrend der Abfrage (PdDb schrieb
+                    # gerade zurueck): gleich noch einmal, nicht erst einen
+                    # Takt spaeter
+                    sofort = sofort or bekannt is not None
                     continue
                 if (wert, text) == bekannt[:2]:
                     gemeldet.pop(name, None)
@@ -1179,6 +1200,9 @@ class PdVonDb:
                     os.write(self.wecker, b"!")
                 except BlockingIOError:
                     pass                # weckt schon
+            if sofort and not wiederholt:
+                naechste = time.monotonic() - self.takt
+            wiederholt = sofort and not wiederholt
 
 
 class PdAbfrage:
@@ -1928,6 +1952,7 @@ def main():
                                         else "--ohne-pd"))
 
     dia = Dia1(mvb, DdsDb(o["db_socket"]) if o["db"] else None)
+    md = {"naechste": 0.0, "abholungen": 0}     # Abholen der Message-Frames
 
     def send(cl, obj):
         if cl is None or cl not in clients:
@@ -1964,6 +1989,10 @@ def main():
                 return
             try:
                 grund, erg = dia.seite_abrufen(cl, seite, anzahl, neu)
+                # Antworten von DIA1 im Takt der Abfrage abholen, nicht
+                # erst zum naechsten 64-ms-Termin
+                md["naechste"] = min(md["naechste"],
+                                     time.time() + o["md_takt_dds"])
                 if grund:
                     send(cl, {"ok": False, "fehler": grund})
                 elif erg:
@@ -2022,6 +2051,7 @@ def main():
                       "abfrage_laeuft": bool(dia.pending),
                       "frames_empfangen": dia.rx,
                       "frames_andere_geraete": dia.fremd,
+                      "md_abholungen": md["abholungen"],
                       "pd_ports": len(pd.faellig) if pd else 0,
                       "pd_lesungen": pd.lesungen if pd else 0,
                       "pd_geschrieben": pd_db.geschrieben if pd_db else 0,
@@ -2035,12 +2065,12 @@ def main():
 
     naechster = time.time() + o["takt"]
     letzte_meldung = time.time()
+    md["naechste"] = time.time()
     while not stop["jetzt"]:
-        wait = 0.01 if dia.pending or dia.conns else 0.1
-        bald = min(quellen.naechste(), naechster)
+        bald = min(quellen.naechste(), naechster, md["naechste"])
         if pd and pd.faellig:
             bald = min(bald, pd.naechste())
-        wait = min(wait, max(0.0, bald - time.time()))
+        wait = min(0.1, max(0.0, bald - time.time()))
         try:
             r, _, _ = select.select([srv] + list(clients)
                                     + ([von_db.fd] if von_db else []),
@@ -2084,22 +2114,32 @@ def main():
                 abgewiesen.pop(name, None)
 
         # Empfangene Message-Frames leer lesen - auch ohne Abfrage, sonst
-        # laeuft der Ring des Treibers ueber
-        while True:
-            try:
-                f = mvb.md_read()
-            except OSError as e:
-                log("Message-Empfang: %s" % os.strerror(e.errno))
-                break
-            if f is None:
-                break
-            try:
-                cl, erg = dia.handle(f)
-            except OSError as e:
-                log("Message-Senden: %s" % os.strerror(e.errno))
-                continue
-            if erg is not None:
-                send(cl, erg)
+        # laeuft der Ring des Treibers ueber. Fester Takt (md_takt_dds,
+        # solange eine Abfrage laeuft oder eine Verbindung offen ist, sonst
+        # md_takt), auch wenn die Schleife oefter aufwacht.
+        jetzt = time.time()
+        if jetzt >= md["naechste"]:
+            takt = (o["md_takt_dds"] if dia.pending or dia.conns
+                    else o["md_takt"])
+            md["naechste"] += takt
+            if md["naechste"] <= jetzt:
+                md["naechste"] = jetzt + takt
+            md["abholungen"] += 1
+            while True:
+                try:
+                    f = mvb.md_read()
+                except OSError as e:
+                    log("Message-Empfang: %s" % os.strerror(e.errno))
+                    break
+                if f is None:
+                    break
+                try:
+                    cl, erg = dia.handle(f)
+                except OSError as e:
+                    log("Message-Senden: %s" % os.strerror(e.errno))
+                    continue
+                if erg is not None:
+                    send(cl, erg)
         cl, erg = dia.check_timeout()
         if erg is not None:
             send(cl, erg)

@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS icn.dds_stand (
 -- Senden: Die Applikation schreibt in eine Zeile mit richtung 'schreiben'
 -- den Wert (wert, bei Texten wert_text), z. B.
 --   UPDATE icn.mvb_prozessdaten SET wert = 3 WHERE name = 'IDU2-XScreenNum';
--- idu2-mvb prueft diese Zeilen alle 10 ms, sendet den Port sofort und
+-- idu2-mvb prueft diese Zeilen alle 20 ms, sendet den Port sofort und
 -- schreibt den gesendeten Wert mit roh zurueck. Ungueltige Werte
 -- (Lebenszeichen, Wertebereich, NULL) ersetzt es durch den gesendeten.
 -- MEMORY statt InnoDB: rund 300 Lesungen pro Sekunde gingen sonst als

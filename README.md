@@ -56,7 +56,7 @@ Enthält:
     2710 Klima-Prüflauf; die Lüfter haben keine. idu2-mvb setzt sie bei
     jedem Softkey selbst, von der Oberfläche wie aus der Datenbank. War eine
     andere Nummer gesetzt, folgt der Softkey nach `--bild-wartezeit`
-    (Vorgabe 0,15 s), das Loslassen der Applikation ebenso viel später —
+    (Vorgabe 0,3 s), das Loslassen der Applikation ebenso viel später —
     die Pulslänge bleibt. Sicher wären rund 1,5 s: Port 498 holt der
     Busmaster nur alle 1024 ms ab.
   - Source-Ports: alle drei der Rolle (IDU2 491/492/498, IDU1 481/488/489),
@@ -67,7 +67,7 @@ Enthält:
     (`{"befehl": "setzen", "signal": ..., "wert": ..., "dauer": s}`) oder
     von der Applikation direkt in der Tabelle: `UPDATE icn.mvb_prozessdaten
     SET wert = 3 WHERE name = 'IDU2-XScreenNum'` (Texte in `wert_text`).
-    idu2-mvb prüft die Zeilen mit `richtung = 'schreiben'` alle 10 ms
+    idu2-mvb prüft die Zeilen mit `richtung = 'schreiben'` alle 20 ms
     (`--db-takt`), sendet den Port sofort und schreibt den gesendeten Wert
     mit `roh` zurück; ungültige Werte ersetzt es durch den gesendeten.
   - DDS: Jede Seite landet zusätzlich in `icn.dds_meldungen` (Stand in
