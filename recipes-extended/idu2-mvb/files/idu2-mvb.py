@@ -22,7 +22,7 @@ Zykluszeit und sofort nach jeder Aenderung. Jedes Signal darin hat einen
 Wert - Vorgabe 0 bzw. leer, fuer Befehle und Softkeys "nicht gedrueckt" -,
 fest gesetzt mit --wert NAME=WERT (z. B. Software-Version, Fahrzeugname),
 zur Laufzeit ueber den Socket (Bildnummer, Softkeys als Puls) oder von der
-Applikation in icn.mvb_prozessdaten (siehe unten).
+Applikation in icn.icn_datafields.Value (siehe unten).
 
 Einrichtung wie im erfolgreichen Lauf stufe8/ef1 (2026-10-12): Adresse
 240, Einleitungsbetrieb auf Leitung A, MD-Bit im DSW, Anmeldung von
@@ -33,20 +33,22 @@ als $SINKMEMB steht; IDU2 69 Ports, IDU1 70) richtet der Dienst als Senken
 ein und liest sie im Takt ihrer Zykluszeit (64..1024 ms). Fuer
 Prozessdaten gibt es keinen Interrupt - der Controller schreibt sie selbst
 in den Traffic Store, read() liefert den Stand oder ETIMEDOUT, wenn er
-aelter als die Sink-Time-Schwelle ist. Jedes Signal steht mit Beschreibung
-in icn.mvb_prozessdaten, dazu die gesendeten Signale der Rolle. Jede
-Lesung wird geschrieben (Wert, frisch, gelesen; geaendert bei neuem Wert),
-in einem eigenen Thread; die Tabelle ist eine MEMORY-Tabelle, damit rund
-300 Schreibvorgaenge pro Sekunde nicht auf die CFast gehen. Die
-Signalliste (/usr/share/idu2-mvb/mvb-signale.tsv) erzeugt mvbtrak2tsv.py
-beim Bauen aus der Busbeschreibung; fehlt sie, laeuft der Dienst ohne
-Prozessdaten.
+aelter als die Sink-Time-Schwelle ist. Die Werte stehen in der Tabelle
+des Applikationsingenieurs, icn.icn_datafields, Spalte Value: als Rohwert
+nach seiner Spalte Type (BOOLEAN 0/1, UNSIGNED8/16/32 als ganze Zahl,
+Analogwerte also roh). Geschrieben werden nur geaenderte Werte, gesammelt
+alle 20 ms in einer Anweisung, in einem eigenen Thread; icn_datafields ist
+InnoDB, jede Aenderung geht also auf die CFast. Ist ein Port veraltet,
+bleibt der letzte Wert stehen. Signale, die in icn_datafields fehlen,
+schreibt der Dienst nicht (Meldung beim Verbinden). Die Signalliste
+(/usr/share/idu2-mvb/mvb-signale.tsv) erzeugt mvbtrak2tsv.py beim Bauen
+aus der Busbeschreibung; fehlt sie, laeuft der Dienst ohne Prozessdaten.
 
-Senden aus der Datenbank: Die Applikation schreibt den Wert eines
-Source-Signals in dessen Zeile (richtung 'schreiben') - in wert, bei Texten
-in wert_text:
+Senden aus der Datenbank: Die Applikation schreibt den Rohwert eines
+gesendeten Signals in dessen Zeile von icn_datafields, Spalte Value (Texte
+als Einzelbytes <Name>_ArrByteN):
 
-    UPDATE icn.mvb_prozessdaten SET wert = 3 WHERE name = 'IDU2-XScreenNum'
+    UPDATE icn.icn_datafields SET Value = '3' WHERE Name = 'IDU2-XScreenNum'
 
 Fuer einen Softkey mit Bildnummer (SOFTKEY_BILD) setzt der Dienst wie
 beim Befehl "softkey" zuerst IDU2-XScreenNum; war es eine andere Nummer,
@@ -54,12 +56,12 @@ geht der Softkey erst --bild-wartezeit s spaeter hinaus (Vorgabe 0,3 s),
 und sein Loslassen ebenso viel spaeter (Pulslaenge bleibt). So lange
 laesst er den Wert der Applikation in der Zeile stehen.
 
-Ein Thread liest die Zeilen alle --db-takt ms (Vorgabe 20). Weicht ein
-Wert von dem ab, den der Dienst zuletzt in die Zeile geschrieben hat, hat
-ihn die Applikation geaendert. Die Hauptschleife setzt ihn wie "setzen"
-und sendet den Port sofort; danach stehen der gesendete Wert und roh in
-der Zeile (bei float der auf das MVB-Raster gerundete Wert). Werte,
-die nicht gehen (Lebenszeichen, Wertebereich, NULL), ersetzt der Dienst
+Ein Thread liest die Zeilen der eigenen Source-Ports (Frame) alle
+--db-takt ms (Vorgabe 20). Weicht Value von dem ab, was der Dienst zuletzt
+in die Zeile geschrieben hat, hat es die Applikation geaendert. Die
+Hauptschleife setzt den Wert wie "setzen" und sendet den Port sofort;
+danach steht der gesendete Wert in der Zeile. Werte, die nicht gehen
+(Lebenszeichen, Wertebereich, keine ganze Zahl, NULL), ersetzt der Dienst
 gleich wieder durch den gesendeten Wert und meldet sie einmal im Journal.
 Eigene Aenderungen (Lebenszeichen, Puls, Socket) schreibt der Dienst nur,
 wenn die Zeile noch seinen letzten Stand hat - einen neueren Wert der
@@ -724,8 +726,8 @@ def signale_laden(pfad, rolle):
 
     Texte (datentyp string, AR_CHAR8_n und ARn) zusaetzlich je Byte als
     eigenes Signal <Name>_ArrByte<i> (uint8, Byte byte+i) - so wie sie
-    icn_datafields des Applikationsingenieurs fuehrt; der Text selbst
-    bleibt als Signal mit wert_text."""
+    icn_datafields des Applikationsingenieurs fuehrt; nur diese Bytes
+    stehen dort, der Text selbst nicht."""
     out = []
     with open(pfad, encoding="utf-8") as f:
         for zeile in f:
@@ -761,8 +763,9 @@ GANZZAHL = {"uint8": "B", "uint16": "H", "uint32": "I", "int16": "h"}
 
 def pd_wert(s, daten):
     """Wert eines Signals aus den Portdaten (big-endian wie am MVB) als
-    (wert, wert_zeit, wert_text, roh) - die Spalten in mvb_prozessdaten -
-    oder None, wenn der Port dafuer zu kurz ist.
+    (wert, wert_zeit, wert_text, roh) - fuer die Oberflaeche und das Setzen
+    (Quellen); in icn_datafields steht der Rohwert (value_text) - oder
+    None, wenn der Port dafuer zu kurz ist.
 
     bool: Bit bit % 8 in Byte byte + bit // 8, roh ist dieses Byte.
     uint8/16/32, int16: Ganzzahl. float: int16 * faktor (1000 Hex = 100 %).
@@ -795,73 +798,78 @@ def pd_wert(s, daten):
     return None, None, roh.hex(" "), roh.hex(" ")
 
 
-def zeit_ms(t):
-    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) + \
-        ".%03d" % int(t % 1 * 1000)
+def value_text(s, daten):
+    """Wert eines Signals fuer icn_datafields.Value: der Rohwert nach Type
+    des Applikationsingenieurs - BOOLEAN 0/1, UNSIGNED8/16/32 als ganze
+    Zahl, Analogwerte also roh (25/1024 % je Schritt). None, wenn der Port
+    zu kurz ist oder es dort keine Zeile dafuer gibt (ganze Texte: die
+    stehen nur als Einzelbytes _ArrByteN)."""
+    if s["datentyp"] == "string":
+        return None
+    b = s["byte"]
+    if s["datentyp"] == "bool":
+        i = b + s["bit"] // 8
+        return str((daten[i] >> (s["bit"] % 8)) & 1) if i < len(daten) else None
+    n = s["bytes"]
+    roh = daten[b:b + n]
+    if n not in (1, 2, 4) or len(roh) < n:
+        return None
+    return str(int.from_bytes(roh, "big"))
 
 
-PD_SPALTEN = ("port", "name", "richtung", "telegramm", "quelle", "zyklus_ms",
-              "port_bytes", "typ", "datentyp", "byte_ofs", "bit_ofs",
-              "faktor", "einheit", "beschreibung", "senken", "wert",
-              "wert_zeit", "wert_text", "roh", "frisch", "gelesen",
-              "geaendert")
-SQL_PD_NEU = "INSERT INTO mvb_prozessdaten (%s) VALUES (%s)" % (
-    ", ".join(PD_SPALTEN), ", ".join(["%s"] * len(PD_SPALTEN)))
-SQL_PD_LESUNG = (
-    "INSERT INTO mvb_prozessdaten (port, name, wert, wert_zeit, wert_text, "
-    "roh, frisch, gelesen, geaendert) VALUES (%s, %s, %s, %s, %s, %s, %s, "
-    "%s, %s) ON DUPLICATE KEY UPDATE wert = VALUES(wert), "
-    "wert_zeit = VALUES(wert_zeit), wert_text = VALUES(wert_text), "
-    "roh = VALUES(roh), frisch = VALUES(frisch), gelesen = VALUES(gelesen), "
-    "geaendert = VALUES(geaendert)")
-# Source-Zeile: neuer Wert nur, wenn wert und wert_text noch so sind, wie
-# der Dienst sie zuletzt kennt - sonst hat die Applikation geschrieben
-SQL_PD_SOURCE = (
-    "UPDATE mvb_prozessdaten SET wert = %s, wert_zeit = %s, wert_text = %s, "
-    "roh = %s, geaendert = %s WHERE port = %s AND name = %s "
-    "AND wert <=> %s AND wert_text <=> %s")
+def wert_aus_value(s, text):
+    """Gegenstueck zu value_text: Wert fuer Quellen.setzen aus dem Text in
+    Value. Wirft ValueError, wenn er keine ganze Zahl ist."""
+    if text is None:
+        raise ValueError("Value ist NULL")
+    z = float(str(text).strip())
+    if not z.is_integer():
+        raise ValueError("keine ganze Zahl")
+    z = int(z)
+    if s["datentyp"] in ("float", "int16"):     # roh als UNSIGNED16
+        if not 0 <= z <= 0xFFFF:
+            raise ValueError("UNSIGNED16: 0..65535")
+        z = z - 0x10000 if z >= 0x8000 else z
+        return z * s["faktor"] if s["datentyp"] == "float" else z
+    return z
 
 
-def sql_ports(ports):
-    """Eine Anweisung: frisch und gelesen fuer alle Zeilen der Ports
-    {port: (frisch, gelesen)}."""
-    reihe = sorted(ports.items())
-    sql = ("UPDATE mvb_prozessdaten SET frisch = CASE port %s END, "
-           "gelesen = CASE port %s END WHERE port IN (%s)" % (
-               " ".join(["WHEN %s THEN %s"] * len(reihe)),
-               " ".join(["WHEN %s THEN %s"] * len(reihe)),
-               ", ".join(["%s"] * len(reihe))))
-    werte = ([x for p, (f, _) in reihe for x in (p, f)]
-             + [x for p, (_, g) in reihe for x in (p, g)]
-             + [p for p, _ in reihe])
-    return sql, werte
+# Wert einer Source-Zeile: nur, wenn Value noch so ist, wie der Dienst es
+# zuletzt kennt - sonst hat die Applikation geschrieben
+SQL_ICN_SOURCE = ("UPDATE icn_datafields SET Value = %s "
+                  "WHERE Name = %s AND Value <=> %s")
+
+
+def sql_values(werte):
+    """Eine Anweisung fuer alle Werte {Name: Value-Text oder None}."""
+    reihe = sorted(werte.items())
+    sql = ("UPDATE icn_datafields SET Value = CASE Name %s END "
+           "WHERE Name IN (%s)" % (" ".join(["WHEN %s THEN %s"] * len(reihe)),
+                                   ", ".join(["%s"] * len(reihe))))
+    return sql, [x for n, v in reihe for x in (n, v)] + [n for n, _ in reihe]
 
 
 class PdDb:
-    """Schreibt die Prozessdaten nach icn.mvb_prozessdaten: jede Lesung
-    eines Ports - frisch und gelesen fuer alle seine Zeilen, Wert und
-    geaendert nur fuer Zeilen, deren Wert sich geaendert hat.
+    """Schreibt die Prozessdaten nach icn.icn_datafields.Value, der Tabelle
+    des Applikationsingenieurs (Schluessel Name): den Rohwert nach seiner
+    Spalte Type (value_text), nur fuer Zeilen, deren Wert sich geaendert
+    hat. Fehlende Signale stehen in seinem Export (icn_setup.sql); Zeilen,
+    die es dort nicht gibt, schreibt der Dienst nicht.
 
-    Gesammelt wird BUENDEL Sekunden, dann geht alles in zwei Anweisungen
-    hinaus: eine mehrzeilige fuer die geaenderten Werte, eine fuer frisch
-    und gelesen aller Ports (Index auf port). Bei rund 300 Lesungen pro
-    Sekunde waeren es sonst ebenso viele Anweisungen mit allen Zeilen - das
-    schafft der Atom des Pixy nicht, die Warteschlange lief voll, und die
-    Tabelle hing 40 s hinterher. Kommt MariaDB trotzdem nicht nach, ersetzt
-    eine neuere Lesung eines Ports die noch nicht geschriebene aeltere
-    (zusammengefasst): die Tabelle bleibt aktuell.
+    Gesammelt wird BUENDEL Sekunden, dann gehen alle geaenderten Werte in
+    einer Anweisung hinaus (eine Transaktion; icn_datafields ist InnoDB, also
+    auf der CFast). Kommt MariaDB nicht nach, ersetzt eine neuere Lesung
+    eines Ports die noch nicht geschriebene aeltere (zusammengefasst).
 
-    Jedes Senden eines eigenen Ports setzt frisch und gelesen; Werte nur,
-    wo sie sich geaendert haben, und nur, wenn die Zeile noch den Stand hat,
-    den der Dienst kennt (in_db) - einen Wert, den die Applikation
-    hineingeschrieben und PdVonDb noch nicht gemeldet hat, ueberschreibt er
-    nicht. Uebernimmt die Hauptschleife einen Wert der Applikation, steht
-    ueber app_wert auch das in in_db.
+    Gesendete Signale: Werte nur, wo sie sich geaendert haben, und nur, wenn
+    die Zeile noch den Stand hat, den der Dienst kennt (in_db) - einen Wert,
+    den die Applikation hineingeschrieben und PdVonDb noch nicht gemeldet
+    hat, ueberschreibt er nicht. Uebernimmt die Hauptschleife einen Wert der
+    Applikation, steht ueber app_wert auch das in in_db.
 
-    Die Tabelle ist eine MEMORY-Tabelle (db-setup.sql): rund 300 Lesungen
-    pro Sekunde gingen sonst als Redo-Log von InnoDB auf die CFast. Beim
-    Start und nach jedem Datenbankfehler wird sie neu angelegt - alle
-    Signale der Rolle mit Beschreibung und letztem Stand.
+    Beim Verbinden (Start, nach jedem Datenbankfehler) gleicht abgleichen
+    alle Signale der Rolle ab: bekannter Wert oder NULL - Testwerte aus dem
+    Export verschwinden so.
 
     Eigener Thread wie DdsDb: die Hauptschleife reicht die Portdaten nur
     weiter (melden). Ist MariaDB nicht erreichbar, fuehrt der Thread nur den
@@ -877,11 +885,9 @@ class PdDb:
         for s in signale:
             self.je_port.setdefault(s["port"], []).append(s)
         self.eingang = queue.Queue(maxsize=50000)
-        self.werte = {}         # (port, name) -> (wert, zeit, text, roh, geaendert)
-        self.in_db = {}         # Source-Zeilen: (port, name) -> (wert, text, roh)
-        self.gehalten = set()   # Source-Zeilen, die auf ihr Bild warten
-        self.frisch = {}        # port -> True/False
-        self.gelesen = {}       # port -> Zeit der letzten Lesung
+        self.werte = {}         # Name -> Value-Text, Stand am Bus
+        self.in_db = {}         # gesendete Signale: Name -> Value in der Tabelle
+        self.gehalten = set()   # gesendete Signale, die auf ihr Bild warten
         self.geschrieben = 0
         self.zusammengefasst = 0
         self.verworfen = 0
@@ -897,19 +903,19 @@ class PdDb:
 
     def melden(self, port, daten, frisch, t):
         """Eine Lesung aus der Hauptschleife (daten None, wenn nicht
-        frisch)."""
-        self.rein((port, daten, frisch, t))
+        frisch - dann bleibt der letzte Wert stehen)."""
+        self.rein((port, daten))
 
-    def app_wert(self, port, name, stand):
-        """Die Hauptschleife uebernimmt einen Wert der Applikation: so
-        (wert, text, roh) steht die Zeile jetzt in der Tabelle. Kommt vor
-        dem Senden in die Warteschlange, also auch vor dessen Zeilen."""
-        self.rein(("app", (port, name), stand))
+    def app_wert(self, name, value):
+        """Die Hauptschleife uebernimmt einen Wert der Applikation: so steht
+        Value jetzt in der Tabelle. Kommt vor dem Senden in die
+        Warteschlange, also auch vor dessen Werten."""
+        self.rein(("app", name, value))
 
-    def halten(self, port, name, an):
+    def halten(self, name, an):
         """Zeile eines Softkeys, dessen Wert auf seine Bildnummer wartet:
         so lange nicht mit dem alten Stand ueberschreiben."""
-        self.rein(("halten", (port, name), an))
+        self.rein(("halten", name, an))
 
     def rein(self, eintrag):
         try:
@@ -940,7 +946,7 @@ class PdDb:
             buendel = self.buendel()
             letzte = {e[0]: i for i, e in enumerate(buendel)
                       if e[0] not in ("app", "halten")}
-            zeilen, ports, fehler = [], {}, None
+            geaendert, gelesen, fehler = {}, 0, None
             # Stand im Speicher: immer, auch ohne MariaDB
             for i, e in enumerate(buendel):
                 if e[0] == "app":
@@ -958,10 +964,10 @@ class PdDb:
                     except Exception as x:      # der Thread darf nicht sterben
                         log("Prozessdaten: Auswertung fehlgeschlagen: %r" % x)
                         continue
-                    zeilen += z
-                    ports[e[0]] = (e[2], self.gelesen[e[0]])
-                    # Source-Zeilen gleich, in der Reihenfolge der Meldungen
-                    # der Applikation (in_db)
+                    geaendert.update(z)
+                    gelesen += 1
+                    # gesendete Signale gleich, in der Reihenfolge der
+                    # Meldungen der Applikation (in_db)
                     if source and self.db is not None and fehler is None:
                         try:
                             self.source_schreiben(source)
@@ -971,16 +977,13 @@ class PdDb:
                                    or time.time() >= naechster_versuch):
                 try:
                     if self.db is None:
-                        # MEMORY kennt keine Transaktionen: autocommit
                         self.db = db_verbinden(self.pymysql, self.sock,
                                                autocommit=True)
-                        self.anlegen()  # enthaelt schon dieses Buendel
-                    elif ports:
+                        self.abgleichen()   # enthaelt schon dieses Buendel
+                    elif geaendert:
                         with self.db.cursor() as c:
-                            if zeilen:
-                                c.executemany(SQL_PD_LESUNG, zeilen)
-                            c.execute(*sql_ports(ports))
-                    self.geschrieben += len(ports)
+                            c.execute(*sql_values(geaendert))
+                    self.geschrieben += gelesen
                 except Exception as x:
                     fehler = x
             if fehler is not None:
@@ -994,41 +997,36 @@ class PdDb:
                 log("MariaDB (Prozessdaten) wieder erreichbar")
                 gestoert = False
 
-    def verarbeiten(self, port, daten, frisch, t):
-        """Stand im Speicher nachfuehren. Liefert die Zeilen mit neuem Wert
-        fuer SQL_PD_LESUNG (Sink-Port) und, fuer einen eigenen Port, die
-        geaenderten Zeilen fuer SQL_PD_SOURCE."""
-        gelesen = zeit_ms(t)
-        self.frisch[port] = frisch
-        self.gelesen[port] = gelesen
-        zeilen, source = [], []
+    def verarbeiten(self, port, daten):
+        """Stand im Speicher nachfuehren. Liefert die geaenderten Werte der
+        gelesenen Signale {Name: Value} und die der gesendeten fuer
+        SQL_ICN_SOURCE."""
+        geaendert, source = {}, []
+        if daten is None:
+            return geaendert, source
         for s in self.je_port.get(port, ()):
-            k = (port, s["name"])
-            w = pd_wert(s, daten) if daten is not None else None
-            neu_wert = False
-            if w is not None:
-                alt = self.werte.get(k)
-                neu_wert = alt is None or alt[:3] != w[:3]
-                # geaendert: Zeit der Lesung, die den neuen Wert brachte
-                self.werte[k] = w + (gelesen if neu_wert else alt[4],)
-            wert = self.werte.get(k, (None,) * 5)
-            if s["richtung"] == "lesen":
-                if neu_wert:
-                    zeilen.append(k + wert[:4] + (frisch, gelesen, wert[4]))
+            name = s["name"]
+            text = value_text(s, daten)
+            if text is None:
                 continue
-            neu = (wert[0], wert[2], wert[3])
-            alt = self.in_db.get(k, (None, None, None))
-            if neu != alt and k not in self.gehalten:
-                source.append((wert + k + alt[:2], k, neu))
-        return zeilen, source
+            if s["richtung"] == "lesen":
+                if self.werte.get(name) != text:
+                    geaendert[name] = text
+                self.werte[name] = text
+                continue
+            self.werte[name] = text
+            alt = self.in_db.get(name)
+            if text != alt and name not in self.gehalten:
+                source.append((name, text, alt))
+        return geaendert, source
 
     def source_schreiben(self, geaendert):
         with self.db.cursor() as c:
-            for werte, k, neu in geaendert:
+            for name, text, alt in geaendert:
                 # 0 Zeilen: die Applikation hat inzwischen geschrieben -
                 # PdVonDb meldet ihren Wert, die Hauptschleife sendet ihn
-                if c.execute(SQL_PD_SOURCE, werte):
-                    self.in_db[k] = neu
+                if c.execute(SQL_ICN_SOURCE, (text, name, alt)):
+                    self.in_db[name] = text
 
     def trennen(self):
         if self.db is not None:
@@ -1038,49 +1036,35 @@ class PdDb:
                 pass
             self.db = None
 
-    def zeile(self, s):
-        wert = self.werte.get((s["port"], s["name"]), (None,) * 5)
-        return ((s["port"], s["name"], s["richtung"], s["telegramm"][:30],
-                 s["quelle"][:20], s["zyklus"], s["port_bytes"], s["typ"][:16],
-                 s["datentyp"], s["byte"], s["bit"], s["faktor"],
-                 s["einheit"], s["text"][:500], s["senken"][:100])
-                + wert[:4] + (self.frisch.get(s["port"]),
-                              self.gelesen.get(s["port"]), wert[4]))
-
-    def anlegen(self):
+    def abgleichen(self):
+        """Value aller Signale der Rolle, die in icn_datafields stehen:
+        bekannter Wert oder NULL."""
         with self.db.cursor() as c:
-            c.execute("DELETE FROM mvb_prozessdaten")
-            c.executemany(SQL_PD_NEU, [self.zeile(s) for s in self.signale])
-        stand = {}
-        for s in self.signale:
-            if s["richtung"] == "schreiben":
-                k = (s["port"], s["name"])
-                wert = self.werte.get(k, (None,) * 5)
-                stand[k] = (wert[0], wert[2], wert[3])
-        self.in_db = stand      # auf einmal - PdVonDb liest mit
-        log("MariaDB: mvb_prozessdaten angelegt, %d Signale - ab jetzt jede "
-            "Lesung" % len(self.signale))
-
-
-SQL_PD_APP = ("SELECT port, name, wert, wert_text, roh FROM mvb_prozessdaten "
-              "WHERE richtung = 'schreiben'")
-# Pruefsumme ueber die Werte der Source-Zeilen: eine Zeile statt aller
-SQL_PD_APP_SUMME = (
-    "SELECT BIT_XOR(CRC32(CONCAT_WS('|', port, name, IFNULL(wert, 'N'), "
-    "IFNULL(wert_text, 'N')))) FROM mvb_prozessdaten "
-    "WHERE richtung = 'schreiben'")
+            c.execute("SELECT Name FROM icn_datafields")
+            da = {r[0] for r in c.fetchall()}
+            werte = {s["name"]: self.werte.get(s["name"]) for s in self.signale
+                     if s["name"] in da}
+            if werte:
+                c.execute(*sql_values(werte))
+        fehlen = sorted(s["name"] for s in self.signale if s["name"] not in da
+                        and s["datentyp"] != "string")
+        self.in_db = {s["name"]: werte[s["name"]] for s in self.signale
+                      if s["richtung"] == "schreiben" and s["name"] in werte}
+        log("MariaDB: icn_datafields.Value abgeglichen, %d Signale der Rolle%s"
+            % (len(werte), "; fehlen in icn_datafields (nicht geschrieben): "
+               + ", ".join(fehlen) if fehlen else ""))
 
 
 class PdVonDb:
-    """Werte der Applikation fuer die Source-Signale: liest die Zeilen mit
-    richtung 'schreiben' alle takt Sekunden und meldet der Hauptschleife
-    jede, deren wert/wert_text nicht dem Stand entspricht, den PdDb von
-    ihr kennt (in_db: zuletzt selbst geschrieben oder von der Applikation
-    uebernommen) - den hat dann die Applikation geschrieben. Eigener Thread
-    mit eigener Verbindung; geweckt wird die Hauptschleife ueber eine Pipe
-    (fd in ihrem select).
+    """Werte der Applikation fuer die gesendeten Signale: liest Value der
+    Zeilen von icn_datafields auf den eigenen Source-Ports (Frame) alle
+    takt Sekunden und meldet der Hauptschleife jede, deren Value nicht dem
+    Stand entspricht, den PdDb von ihr kennt (in_db: zuletzt selbst
+    geschrieben oder von der Applikation uebernommen) - den hat dann die
+    Applikation geschrieben. Eigener Thread mit eigener Verbindung; geweckt
+    wird die Hauptschleife ueber eine Pipe (fd in ihrem select).
 
-    Je Takt kommt nur eine Pruefsumme ueber wert und wert_text; alle Zeilen
+    Je Takt kommt nur eine Pruefsumme ueber Name und Value; alle Zeilen
     holt der Thread, wenn sie sich aendert, und sonst alle WIEDER Sekunden
     - das spart dem Atom des Pixy den groessten Teil der Arbeit.
 
@@ -1098,7 +1082,13 @@ class PdVonDb:
         self.signale = {s["name"]: s for s in signale}
         self.pd_db = pd_db
         self.takt = takt
-        self.werte = queue.SimpleQueue()    # (Signal, wert, text, roh)
+        ports = ", ".join(str(p) for p in sorted({s["port"] for s in signale}))
+        self.sql_summe = (
+            "SELECT BIT_XOR(CRC32(CONCAT_WS('|', Name, IFNULL(Value, 'N')))) "
+            "FROM icn_datafields WHERE Frame IN (%s)" % ports)
+        self.sql_zeilen = ("SELECT Name, Value FROM icn_datafields "
+                           "WHERE Frame IN (%s)" % ports)
+        self.werte = queue.SimpleQueue()    # (Signal, Value)
         self.fd, self.wecker = os.pipe()
         os.set_blocking(self.fd, False)
         os.set_blocking(self.wecker, False)
@@ -1139,13 +1129,13 @@ class PdVonDb:
                     db = db_verbinden(self.pd_db.pymysql, self.sock,
                                       autocommit=True)
                 with db.cursor() as c:
-                    c.execute(SQL_PD_APP_SUMME)
+                    c.execute(self.sql_summe)
                     neu = c.fetchone()[0]
                     voll = (nochmal or neu != summe
                             or time.monotonic() - voll_um >= self.WIEDER)
                     if voll:
                         vorher = dict(self.pd_db.in_db)
-                        c.execute(SQL_PD_APP)
+                        c.execute(self.sql_zeilen)
                         zeilen = c.fetchall()
                         nachher = self.pd_db.in_db
                 self.abfragen += 1
@@ -1171,28 +1161,24 @@ class PdVonDb:
             summe, voll_um, nochmal = neu, time.monotonic(), False
             jetzt = time.monotonic()
             wecken = sofort = False
-            for port, name, wert, text, roh in zeilen:
-                s = self.signale.get(name)
-                k = (port, name)
-                bekannt = vorher.get(k)
-                if s is None or s["port"] != port:
+            for name, value in zeilen:
+                if name not in self.signale:
                     continue
-                if bekannt is None or nachher.get(k) != bekannt:
+                if name not in vorher or nachher.get(name) != vorher[name]:
                     nochmal = True              # beim naechsten Takt
                     # in_db aenderte sich waehrend der Abfrage (PdDb schrieb
                     # gerade zurueck): gleich noch einmal, nicht erst einen
                     # Takt spaeter
-                    sofort = sofort or bekannt is not None
+                    sofort = sofort or name in vorher
                     continue
-                if (wert, text) == bekannt[:2]:
+                if value == vorher[name]:
                     gemeldet.pop(name, None)
                     continue
                 alt = gemeldet.get(name)
-                if (alt and alt[0] == (wert, text)
-                        and jetzt - alt[1] < self.WIEDER):
+                if alt and alt[0] == value and jetzt - alt[1] < self.WIEDER:
                     continue
-                gemeldet[name] = ((wert, text), jetzt)
-                self.werte.put((name, wert, text, roh))
+                gemeldet[name] = (value, jetzt)
+                self.werte.put((name, value))
                 self.gemeldet += 1
                 wecken = True
             if wecken:
@@ -1425,7 +1411,7 @@ class Quellen:
             return self.setzen(name, wert, dauer), 0.0
         self.geplant.append([zeit, name, wert, dauer, bild])
         if self.db:
-            self.db.halten(self.signale[name]["port"], name, True)
+            self.db.halten(name, True)
         return None, zeit - jetzt
 
     def bild_wechsel(self, bild):
@@ -1447,37 +1433,33 @@ class Quellen:
             if not g[2]:
                 self.versatz.pop(g[1], None)
             if self.db:
-                self.db.halten(self.signale[g[1]]["port"], g[1], False)
+                self.db.halten(g[1], False)
 
     def geplant_fuer(self, name):
         return any(g[1] == name for g in self.geplant)
 
-    def aus_db(self, name, wert, text, roh):
-        """Wert, den die Applikation in die Zeile des Signals geschrieben
-        hat (PdVonDb); liefert einen Fehlertext oder None. Der Port geht
-        in jedem Fall gleich hinaus - PdDb schreibt dabei die Zeile nach,
-        einen abgewiesenen Wert mit dem gueltigen zurueck."""
+    def aus_db(self, name, value):
+        """Wert, den die Applikation in icn_datafields.Value des Signals
+        geschrieben hat (PdVonDb, Rohwert nach Type); liefert einen
+        Fehlertext oder None. Der Port geht in jedem Fall gleich hinaus -
+        PdDb schreibt dabei die Zeile nach, einen abgewiesenen Wert mit dem
+        gueltigen zurueck."""
         s = self.signale[name]
         if self.db:
-            self.db.app_wert(s["port"], name, (wert, text, roh))
-        dt = s["datentyp"]
-        if dt == "string":
-            grund = None if text is not None else "wert_text ist NULL"
-        elif wert is None:
-            grund = "wert ist NULL"
-        elif dt in ("bool",) + tuple(GANZZAHL) and not float(wert).is_integer():
-            grund = "%s: keine ganze Zahl" % dt
+            self.db.app_wert(name, value)
+        try:
+            w = wert_aus_value(s, value)
+        except (ValueError, TypeError) as e:
+            grund = "Value %r: %s" % (value, e)
         else:
-            grund = None
-        if grund is None:
-            w = (text if dt == "string" else
-                 wert if dt in ("float", "datetime") else int(wert))
             jetzt = pd_wert(s, bytes(self.daten[s["port"]]))
             # schon gesendet (etwa ein laufender Puls) und nichts geplant:
             # nicht setzen
-            if ((jetzt[2] if dt == "string" else jetzt[0]) != w
-                    or name in self.versatz or self.geplant_fuer(name)):
+            if (jetzt[0] != w or name in self.versatz
+                    or self.geplant_fuer(name)):
                 grund = self.mit_bild(name, w)[0]
+            else:
+                grund = None
         self.faellig[s["port"]] = 0.0
         return grund
 
@@ -1941,9 +1923,9 @@ def main():
            else "", o["socket"]))
     if pd_db:
         log("Prozessdaten: %d Sink-Ports mit %d Signalen, im Takt ihrer "
-            "Zykluszeit gelesen, und %d gesendete Signale - jede Lesung -> "
-            "icn.mvb_prozessdaten; Werte der Applikation fuer die %d "
-            "gesendeten alle %g ms aus der Tabelle"
+            "Zykluszeit gelesen, und %d gesendete Signale - geaenderte "
+            "Werte alle 20 ms -> icn.icn_datafields.Value; Werte der "
+            "Applikation fuer die %d gesendeten alle %g ms aus der Tabelle"
             % (len(senken), sum(1 for s in signale if s["port"] in senken),
                sum(1 for s in signale if s["richtung"] == "schreiben"),
                len(quellen.signale), o["db_takt"] * 1000))
@@ -2103,8 +2085,8 @@ def main():
                     request(s, line.decode("utf-8", errors="replace"))
 
         # Werte der Applikation; gesendet wird unten, im selben Durchlauf
-        for name, w, text, roh in von_db.abholen() if von_db else ():
-            grund = quellen.aus_db(name, w, text, roh)
+        for name, value in von_db.abholen() if von_db else ():
+            grund = quellen.aus_db(name, value)
             if grund and abgewiesen.get(name) != grund:
                 log("Wert der Applikation fuer %s abgewiesen (%s) - "
                     "zurueckgeschrieben" % (name, grund))

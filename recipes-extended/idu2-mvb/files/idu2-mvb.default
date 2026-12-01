@@ -31,7 +31,7 @@
 #                      Zyklus). Beispiel: OPTIONEN="--bild-wartezeit 1.5"
 #   --md-takt MS       empfangene Message-Frames alle MS ms abholen (Vorgabe 64)
 #   --md-takt-dds MS   ebenso waehrend einer DDS-Abfrage (Vorgabe 50)
-#   --db-takt MS       Source-Zeilen von icn.mvb_prozessdaten alle MS ms auf
+#   --db-takt MS       Source-Zeilen von icn.icn_datafields alle MS ms auf
 #                      Werte der Applikation pruefen (Vorgabe 20)
 #
 # Beispiel: OPTIONEN="--rolle IDU1"

@@ -18,11 +18,12 @@ Enthält:
 - **`recipes-httpd/myboard-lamp`** — LAMP: Apache 2.4 (Port 80) mit PHP über
   php-fpm, MariaDB 11.4 (Port 3306 auch übers Netz, InnoDB), phpMyAdmin unter
   `http://<pixy>/phpmyadmin/`, Perl. Alle Daten liegen in der Datenbank
-  `icn`: die Vorgabe des Applikationsingenieurs (`icn_setup.sql` mit
-  `icn_datafields`, `icn_menu`, `icn_dp_colors`, `icn_internal_var` und
-  Benutzer `icn` / `SBB-ICN`; liegt wie die Busbeschreibung in
-  `~/Embedded/private/`, siehe [SETUP.md](SETUP.md)) und unsere Tabellen
-  `dds_meldungen`, `dds_stand`, `mvb_prozessdaten`, `tasten`, `werte`.
+  `icn`: die Tabellen des Applikationsingenieurs (`icn_setup.sql`, ein
+  Export aus phpMyAdmin mit `icn_datafields`, `tb_menu`, `icn_dp_colors`
+  usw.; liegt wie die Busbeschreibung in `~/Embedded/private/`, siehe
+  [SETUP.md](SETUP.md); eingespielt nur in neuer Fassung) und unsere
+  Tabellen `dds_meldungen`, `dds_stand`, `tasten`, `werte`. Benutzer `icn` /
+  `SBB-ICN` legt `db-setup.sql` an.
   `root` hat das Passwort `SBB-ICN` (am Gerät selbst geht root weiter ohne
   Passwort über den Unix-Socket). Übers Netz als `admin` / `myboard` —
   **nach der Inbetriebnahme ändern:**
@@ -37,14 +38,14 @@ Enthält:
   DIA1. Optionen in `OPTIONEN` (`/etc/default/idu2-mvb`).
   - Prozessdaten: Die Sink-Ports der Rolle laut Busbeschreibung werden im
     Takt ihrer Zykluszeit gelesen (kein Interrupt, Polling, rund 300
-    Lesungen/s) und jede Lesung je Signal in `icn.mvb_prozessdaten`
-    geschrieben — mit Beschreibung, Datentyp (bool, uint8/16/32, int16,
-    float, datetime, string), `gelesen` und `geaendert`; Texte zusätzlich je
-    Byte als `<Name>_ArrByteN` wie in `icn_datafields`, mit der sie sich über
-    den Signalnamen verknüpfen lassen. Die Tabelle ist
-    eine MEMORY-Tabelle (schont die CFast, Inhalt nach Neustart neu
-    angelegt). Die Signalliste entsteht beim Bauen aus
-    `~/Embedded/private/mvb-trak.txt` (siehe [SETUP.md](SETUP.md)).
+    Lesungen/s). Die Werte stehen in der Tabelle des
+    Applikationsingenieurs, `icn.icn_datafields.Value`, als Rohwert nach
+    seiner Spalte `Type` (BOOLEAN 0/1, UNSIGNED8/16/32 als ganze Zahl,
+    Analogwerte roh); Texte nur als Einzelbytes `<Name>_ArrByteN`.
+    Geschrieben werden geänderte Werte, gesammelt alle 20 ms
+    (`icn_datafields` ist InnoDB, also auf der CFast). Die Signalliste
+    entsteht beim Bauen aus `~/Embedded/private/mvb-trak.txt` (siehe
+    [SETUP.md](SETUP.md)).
   - Softkeys: Seite 7 der Qt- und der Web-Oberfläche (Taste `7`) schickt die
     Befehle aus Port 492 (Türen-Test, Visiteur, Licht/HLK, Klima-Prüflauf)
     und die Lüfterbefehle als Puls von 1 s; die Liste liefert idu2-mvb
@@ -60,16 +61,17 @@ Enthält:
     die Pulslänge bleibt. Sicher wären rund 1,5 s: Port 498 holt der
     Busmaster nur alle 1024 ms ab.
   - Source-Ports: alle drei der Rolle (IDU2 491/492/498, IDU1 481/488/489),
-    gesendet im Takt ihrer Zykluszeit und nach jeder Änderung, jedes Senden
-    ebenfalls in `mvb_prozessdaten`. Werte: Vorgabe 0 (Befehle nicht
-    gedrückt), fest in `/etc/idu2-mvb/quellen.conf`, zur Laufzeit über den
-    Socket
+    gesendet im Takt ihrer Zykluszeit und nach jeder Änderung, jeder
+    geänderte Wert ebenfalls in `icn_datafields.Value`. Werte: Vorgabe 0
+    (Befehle nicht gedrückt), fest in `/etc/idu2-mvb/quellen.conf`, zur
+    Laufzeit über den Socket
     (`{"befehl": "setzen", "signal": ..., "wert": ..., "dauer": s}`) oder
-    von der Applikation direkt in der Tabelle: `UPDATE icn.mvb_prozessdaten
-    SET wert = 3 WHERE name = 'IDU2-XScreenNum'` (Texte in `wert_text`).
-    idu2-mvb prüft die Zeilen mit `richtung = 'schreiben'` alle 20 ms
-    (`--db-takt`), sendet den Port sofort und schreibt den gesendeten Wert
-    mit `roh` zurück; ungültige Werte ersetzt es durch den gesendeten.
+    von der Applikation direkt in der Tabelle: `UPDATE icn.icn_datafields
+    SET Value = '3' WHERE Name = 'IDU2-XScreenNum'` (Rohwert). idu2-mvb
+    prüft die Zeilen der eigenen Source-Ports alle 20 ms (`--db-takt`),
+    sendet den Port sofort und schreibt den gesendeten Wert zurück;
+    ungültige Werte ersetzt es durch den gesendeten. Signale, die in
+    `icn_datafields` fehlen, schreibt und sendet es nicht.
   - DDS: Jede Seite landet zusätzlich in `icn.dds_meldungen` (Stand in
     `icn.dds_stand`): neuer Cache_index von DIA1 → Inhalt ersetzt,
     Blättern → Seiten kommen dazu.

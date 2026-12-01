@@ -1,8 +1,8 @@
 -- Eigene Tabellen, Benutzer und root-Passwort in MariaDB (Pixy 1000).
--- Laeuft bei jedem Start ueber myboard-db-setup.service, direkt nach
--- icn_setup.sql des Applikationsingenieurs (Datenbank icn, Benutzer icn,
--- Tabellen icn_*). Unsere Tabellen liegen in derselben Datenbank icn; alles
--- mit IF NOT EXISTS, damit bestehende Daten erhalten bleiben.
+-- Laeuft bei jedem Start ueber myboard-db-setup.service, nach den Tabellen
+-- des Applikationsingenieurs (icn_setup.sql, Export aus phpMyAdmin, nur in
+-- neuer Fassung eingespielt). Unsere Tabellen liegen in derselben Datenbank
+-- icn; alles mit IF NOT EXISTS, damit bestehende Daten erhalten bleiben.
 
 -- mariadb-install-db --rpm (install_db.service) legt anonyme Benutzer
 -- ''@'localhost' und ''@'<hostname>' an. ''@'localhost' ist spezifischer
@@ -14,14 +14,13 @@ DELETE FROM mysql.db WHERE Db = 'test' OR Db = 'test\\_%';
 FLUSH PRIVILEGES;
 DROP DATABASE IF EXISTS test;
 
--- legt icn_setup.sql an; hier nur fuer den Fall, dass es im Image fehlt
+-- legt schon myboard-db-setup an, vor icn_setup.sql
 CREATE DATABASE IF NOT EXISTS icn
     CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 -- Bis 2026-10 lagen unsere Tabellen in der Datenbank myboard: mit Inhalt
 -- nach icn umziehen (nur beim ersten Start mit diesem Stand), dann myboard
--- samt ihrer Rechte loeschen. mvb_prozessdaten (MEMORY) legt idu2-mvb
--- ohnehin neu an.
+-- samt ihrer Rechte loeschen.
 RENAME TABLE IF EXISTS myboard.werte TO icn.werte;
 RENAME TABLE IF EXISTS myboard.dds_meldungen TO icn.dds_meldungen;
 RENAME TABLE IF EXISTS myboard.dds_stand TO icn.dds_stand;
@@ -77,59 +76,11 @@ CREATE TABLE IF NOT EXISTS icn.dds_stand (
     vollstaendig  BOOLEAN           NOT NULL  -- bis zur letzten Seite geholt
 ) ENGINE=InnoDB;
 
--- Prozessdaten am MVB, geschrieben von idu2-mvb: eine Zeile je Signal der
--- Rolle des Pixy (IDU1 oder IDU2) laut Busbeschreibung. richtung 'lesen' =
--- Sink-Port, das Display liest; 'schreiben' = Source-Port, das Display
--- sendet. idu2-mvb legt den Inhalt beim Start neu an und schreibt jede
--- Lesung eines Ports (gelesen, frisch, Wert; geaendert nur bei neuem Wert).
--- Wo der Wert steht, haengt vom datentyp ab:
---   bool uint8 uint16 uint32 int16 float   wert
---   datetime                               wert (Unix-Zeit, exakt) und
---                                          wert_zeit (UTC)
---   string                                 wert_text
--- Texte (AR_CHAR8_n, ARn) stehen zusaetzlich je Byte als eigene Zeile
--- <Name>_ArrByte<i> (uint8) - so wie in icn_datafields; ueber den Namen
--- lassen sich damit alle Signale mit icn_datafields verknuepfen.
--- Senden: Die Applikation schreibt in eine Zeile mit richtung 'schreiben'
--- den Wert (wert, bei Texten wert_text), z. B.
---   UPDATE icn.mvb_prozessdaten SET wert = 3 WHERE name = 'IDU2-XScreenNum';
--- idu2-mvb prueft diese Zeilen alle 20 ms, sendet den Port sofort und
--- schreibt den gesendeten Wert mit roh zurueck. Ungueltige Werte
--- (Lebenszeichen, Wertebereich, NULL) ersetzt es durch den gesendeten.
--- MEMORY statt InnoDB: rund 300 Lesungen pro Sekunde gingen sonst als
--- Redo-Log auf die CFast (Dutzende GB am Tag). Der Inhalt ist nach einem
--- Neustart von MariaDB weg, bis idu2-mvb ihn neu anlegt - das tut es beim
--- Start ohnehin. MEMORY reserviert jede Zeile in voller Laenge, deshalb
--- die Textspalten knapp (laengste Beschreibung 237 Zeichen).
-CREATE TABLE IF NOT EXISTS icn.mvb_prozessdaten (
-    port          SMALLINT UNSIGNED NOT NULL,
-    name          VARCHAR(40)       NOT NULL,
-    richtung      ENUM('lesen', 'schreiben') NOT NULL DEFAULT 'lesen',
-    telegramm     VARCHAR(30)       NOT NULL DEFAULT '',
-    quelle        VARCHAR(20)       NOT NULL DEFAULT '',  -- sendendes Geraet
-    zyklus_ms     SMALLINT UNSIGNED NOT NULL DEFAULT 0,
-    port_bytes    TINYINT UNSIGNED  NOT NULL DEFAULT 0,
-    typ           VARCHAR(16)       NOT NULL DEFAULT '',  -- wie in der Busbeschreibung
-    datentyp      VARCHAR(10)       NOT NULL DEFAULT '',
-    byte_ofs      TINYINT UNSIGNED  NOT NULL DEFAULT 0,
-    bit_ofs       TINYINT UNSIGNED  NOT NULL DEFAULT 0,
-    faktor        DOUBLE            NOT NULL DEFAULT 1,
-    einheit       VARCHAR(8)        NOT NULL DEFAULT '',
-    beschreibung  VARCHAR(500)      NOT NULL DEFAULT '',
-    senken        VARCHAR(100)      NOT NULL DEFAULT '',  -- alle Empfaenger
-    wert          DOUBLE            NULL,
-    wert_zeit     DATETIME(6)       NULL,
-    wert_text     VARCHAR(100)      NULL,
-    roh           VARCHAR(100)      NULL,     -- Bytes des Signals, hex
-    frisch        BOOLEAN           NULL,     -- Port aktuell; NULL = nie gelesen
-    gelesen       DATETIME(3)       NULL,     -- letzte Lesung des Ports
-    geaendert     DATETIME(3)       NULL,     -- letzte Aenderung des Werts
-    PRIMARY KEY (port, name),
-    KEY mvb_name (name),
-    KEY mvb_port (port)      -- frisch/gelesen je Port in einer Anweisung
-) ENGINE=MEMORY;
--- Tabellen von vor 2026-10-29 haben den Index auf port noch nicht
-ALTER TABLE icn.mvb_prozessdaten ADD INDEX IF NOT EXISTS mvb_port (port);
+-- Prozessdaten am MVB: idu2-mvb schreibt sie seit 2026-12 in die Tabelle
+-- des Applikationsingenieurs, icn_datafields.Value (Rohwert nach Type), und
+-- liest dort die Werte, die die Applikation senden will. Unsere eigene
+-- Tabelle mvb_prozessdaten (MEMORY) gibt es nicht mehr.
+DROP TABLE IF EXISTS icn.mvb_prozessdaten;
 
 -- Hardkeys der Front, geschrieben von myboard-tasten: eine Zeile je Druck,
 -- sofort beim Druecken; losgelassen und dauer_ms kommen beim Loslassen
@@ -165,10 +116,19 @@ GRANT SELECT ON icn.* TO 'nobody'@'localhost';
 CREATE USER IF NOT EXISTS 'tasten'@'localhost' IDENTIFIED VIA unix_socket;
 GRANT SELECT, INSERT, UPDATE, DELETE ON icn.tasten TO 'tasten'@'localhost';
 
+-- Benutzer icn der Applikation, Passwort SBB-ICN, alle Rechte auf icn - am
+-- Pixy (Socket, localhost) und ueber 127.0.0.1. Stand bis 2026-11 in
+-- icn_setup.sql; die Exporte aus phpMyAdmin enthalten keine Benutzer.
+CREATE USER IF NOT EXISTS 'icn'@'localhost' IDENTIFIED BY 'SBB-ICN';
+ALTER USER 'icn'@'localhost' IDENTIFIED BY 'SBB-ICN';
+CREATE USER IF NOT EXISTS 'icn'@'127.0.0.1' IDENTIFIED BY 'SBB-ICN';
+ALTER USER 'icn'@'127.0.0.1' IDENTIFIED BY 'SBB-ICN';
+GRANT ALL PRIVILEGES ON icn.* TO 'icn'@'localhost', 'icn'@'127.0.0.1';
+
 -- root: Passwort SBB-ICN (phpMyAdmin, mariadb -u root -p). Am Geraet selbst
 -- meldet sich root weiter ohne Passwort ueber den Unix-Socket an - so
 -- arbeiten idu2-mvb und diese Einrichtung. Gesetzt bei jedem Start, wie das
--- Passwort von icn in icn_setup.sql.
+-- Passwort von icn oben.
 ALTER USER 'root'@'localhost'
     IDENTIFIED VIA unix_socket OR mysql_native_password USING PASSWORD('SBB-ICN');
 

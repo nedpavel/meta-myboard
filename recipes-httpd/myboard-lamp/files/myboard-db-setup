@@ -1,16 +1,46 @@
 #!/bin/sh
 # Datenbank icn in MariaDB einrichten (myboard-db-setup.service, bei jedem
-# Start): zuerst die Vorgabe des Applikationsingenieurs (icn_setup.sql -
-# Datenbank icn, Benutzer icn, Tabellen icn_*), dann unsere Tabellen,
-# Benutzer und das root-Passwort (db-setup.sql). Beide Dateien sind
-# wiederholbar. root meldet sich ueber den Unix-Socket ohne Passwort an.
+# Start). root meldet sich ueber den Unix-Socket ohne Passwort an.
+#
+#  1. Die Tabellen des Applikationsingenieurs aus icn_setup.sql, einem
+#     Export aus phpMyAdmin (CREATE TABLE ohne IF NOT EXISTS, ohne
+#     Datenbank und Benutzer). Eingespielt wird er nur in neuer Fassung
+#     (Pruefsumme in $STAND); dann werden die Tabellen, die er anlegt,
+#     vorher geloescht. Sonst bleiben sie, wie sie sind - auch was zur
+#     Laufzeit hineingeschrieben wurde. Schlaegt er fehl, laufen unsere
+#     Tabellen trotzdem an, und beim naechsten Start kommt er noch einmal.
+#  2. db-setup.sql: unsere Tabellen, die Benutzer (auch icn) und das
+#     root-Passwort; wiederholbar, bei jedem Start.
+#
+# Die Pfade lassen sich fuer Tests ueber die Umgebung setzen.
 set -e
-ICN=/usr/share/myboard-lamp/icn_setup.sql
+MARIADB=${MARIADB:-/usr/bin/mariadb}
+DATEN=${DATEN:-/usr/share/myboard-lamp}
+STAND=${STAND:-/var/lib/myboard-lamp}
+ICN=$DATEN/icn_setup.sql
+fehler=0
+
+$MARIADB -e "CREATE DATABASE IF NOT EXISTS icn CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 if [ -f "$ICN" ]; then
-    /usr/bin/mariadb < "$ICN"
-    echo "icn_setup.sql eingespielt"
+    summe=$(sha256sum "$ICN" | cut -d' ' -f1)
+    if [ "$summe" != "$(cat "$STAND/icn_setup.sha256" 2>/dev/null)" ]; then
+        tabellen=$(sed -n 's/^CREATE TABLE \(IF NOT EXISTS \)\{0,1\}`\([A-Za-z0-9_]*\)`.*/`\2`/p' "$ICN" \
+                   | sort -u | tr '\n' ',' | sed 's/,$//')
+        if { [ -z "$tabellen" ] || $MARIADB icn -e "DROP TABLE IF EXISTS $tabellen"; } \
+                && $MARIADB icn < "$ICN"; then
+            mkdir -p "$STAND"
+            echo "$summe" > "$STAND/icn_setup.sha256"
+            echo "icn_setup.sql in neuer Fassung eingespielt: $tabellen"
+        else
+            echo "icn_setup.sql: Einspielen fehlgeschlagen - neuer Versuch beim naechsten Start"
+            fehler=1
+        fi
+    else
+        echo "icn_setup.sql unveraendert - Tabellen des Applikationsingenieurs bleiben"
+    fi
 else
     echo "icn_setup.sql fehlt im Image - Datenbank icn nur mit den eigenen Tabellen"
 fi
-/usr/bin/mariadb < /usr/share/myboard-lamp/db-setup.sql
+$MARIADB < "$DATEN/db-setup.sql"
 echo "db-setup.sql eingespielt"
+exit $fehler

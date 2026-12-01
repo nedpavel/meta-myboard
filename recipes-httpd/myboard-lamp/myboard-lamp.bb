@@ -28,7 +28,9 @@ SYSTEMD_AUTO_ENABLE = "enable"
 # (oeffentlichen) Layer, sondern daneben; den Pfad setzt local.conf:
 #   ICN_SETUP_SQL = "${TOPDIR}/../private/icn_setup.sql"
 # Fehlt die Datei, legt db-setup.sql die Datenbank icn nur mit den eigenen
-# Tabellen an.
+# Tabellen an. Die Datei ist ein Export aus phpMyAdmin; myboard-db-setup
+# spielt ihn nur in neuer Fassung ein (Pruefsumme) und legt den Benutzer icn
+# selbst an (db-setup.sql).
 ICN_SETUP_SQL ??= ""
 
 # Neu bauen, wenn sich icn_setup.sql aendert
