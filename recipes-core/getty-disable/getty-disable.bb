@@ -1,7 +1,7 @@
-SUMMARY = "Disable getty on tty1 (reserved for the Qt kiosk GUI)"
+SUMMARY = "Disable getty on tty1 (reserved for the kiosk display)"
 DESCRIPTION = "Installiert eine systemd-Preset-Regel, die getty@tty1 \
-deaktiviert. tty1 gehoert der Qt-Oberflaeche; liefen beide, beendete \
-systemd myboard-gui per SIGTERM und der Bildschirm blieb schwarz."
+deaktiviert. tty1 gehoert der Oberflaeche (Firefox-Kiosk); liefen beide, \
+beendete systemd die Oberflaeche per SIGTERM und der Bildschirm blieb schwarz."
 LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 

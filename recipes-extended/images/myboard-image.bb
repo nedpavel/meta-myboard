@@ -71,24 +71,70 @@ IMAGE_INSTALL:append = " streamd"
 # Hardkeys der Front: je Druck eine Zeile in icn.tasten
 IMAGE_INSTALL:append = " myboard-tasten"
 
-# Browser-Betrieb: Firefox ESR im Kiosk-Modus anstelle der Qt-Oberflaeche,
-# zu starten mit "browser-start" (bis 2026-10 surf/WebKitGTK). Firefox
+# Browser-Betrieb: Firefox ESR im Kiosk-Modus (Oberflaechen /icn/ und
+# /gui/, beliebige Seiten mit "browser-start") (bis 2026-10 surf/WebKitGTK). Firefox
 # kommt aus meta-browser/meta-firefox. matchbox-wm wird gebraucht, weil ein
 # GTK-Fenster ohne Window-Manager den Bildschirm nicht fuellt.
 IMAGE_INSTALL:append = " firefox matchbox-wm browser-kiosk"
 
-# Web-Oberflaeche: dieselbe Bedienung wie myboard-gui als HTML/JavaScript
-# unter http://<pixy>/gui/, mit Hintergrund-Dienst myboard-webgui-api.
-# Am Geraet bleibt Qt die Vorgabe; 'oberflaeche web' schaltet den
-# Firefox-Kiosk (myboard-webgui-kiosk) ein, 'oberflaeche qt' zurueck.
+# Web-Oberflaeche (Mock-up) als HTML/JavaScript unter http://<pixy>/gui/,
+# mit Hintergrund-Dienst myboard-webgui-api. 'oberflaeche web' schaltet am
+# Geraet den Firefox-Kiosk (myboard-webgui-kiosk) ein, 'oberflaeche icn'
+# zurueck zur Applikation.
 IMAGE_INSTALL:append = " myboard-webgui myboard-webgui-kiosk"
+
+# Applikation des Applikationsingenieurs (PHP) unter http://<pixy>/icn/,
+# dazu ihr Firefox-Kiosk ('oberflaeche icn'). Die Dateien holt icn-app aus
+# ICN_APP_DIR (local.conf, ausserhalb des oeffentlichen Layers); ohne sie
+# zeigt /icn/ eine Platzhalterseite.
+IMAGE_INSTALL:append = " icn-app"
+ICN_APP_DIR ??= ""
+
+# Oberflaeche auf dem Bildschirm nach dem Start (am Geraet jederzeit
+# umschaltbar mit 'oberflaeche icn|web'):
+#   icn  Applikation des Applikationsingenieurs im Firefox-Kiosk (/icn/);
+#        fehlt sie (ICN_APP_DIR leer oder nicht da), startet web
+#   web  Mock-up-Oberflaeche im Firefox-Kiosk (/gui/)
+MYBOARD_OBERFLAECHE ??= "icn"
+# 'systemctl preset-all' (IMAGE_PREPROCESS_COMMAND, nach diesem Schritt)
+# schaltet jeden Dienst mit Preset "enable" ein. Deshalb neben den Links
+# eine eigene Preset-Datei, die vor den 98-*.preset der Pakete gilt.
+ROOTFS_POSTPROCESS_COMMAND:append = " oberflaeche_vorgabe;"
+oberflaeche_vorgabe() {
+    wahl="${MYBOARD_OBERFLAECHE}"
+    if [ "$wahl" = icn ] && ! { [ -n "${ICN_APP_DIR}" ] && [ -d "${ICN_APP_DIR}" ] && \
+                                [ -n "$(ls -A "${ICN_APP_DIR}" 2>/dev/null)" ]; }; then
+        bbwarn "MYBOARD_OBERFLAECHE = icn, aber die Applikation fehlt (ICN_APP_DIR '${ICN_APP_DIR}') - nach dem Start laeuft die Mock-up-Oberflaeche (web)"
+        wahl=web
+    fi
+    case "$wahl" in
+        icn) an=icn-app-kiosk.service ;;
+        web) an=myboard-webgui-kiosk.service ;;
+        *)   bbfatal "MYBOARD_OBERFLAECHE: icn oder web - nicht '$wahl'" ;;
+    esac
+    wants=${IMAGE_ROOTFS}${sysconfdir}/systemd/system/multi-user.target.wants
+    preset=${IMAGE_ROOTFS}${systemd_unitdir}/system-preset/90-myboard-oberflaeche.preset
+    mkdir -p $wants $(dirname $preset)
+    echo "# Oberflaeche nach dem Start: $wahl (MYBOARD_OBERFLAECHE, myboard-image.bb)" > $preset
+    for u in icn-app-kiosk.service myboard-webgui-kiosk.service; do
+        [ -f ${IMAGE_ROOTFS}${systemd_system_unitdir}/$u ] || continue
+        if [ $u = $an ]; then
+            ln -sf ${systemd_system_unitdir}/$u $wants/$u
+            echo "enable $u" >> $preset
+        else
+            rm -f $wants/$u
+            echo "disable $u" >> $preset
+        fi
+    done
+    bbnote "Oberflaeche nach dem Start: $wahl ($an)"
+}
 
 # Board timezone = build host's zone (Europe/Zurich). NTP/timesyncd only syncs
 # the UTC clock; the timezone is a separate static setting that controls how the
 # local time (and thus the GUI clock) is displayed.
-# Auf tty1 laeuft die Qt-Oberflaeche (Xorg :0 vt1). Lief dort zusaetzlich
-# ein getty, beanspruchten zwei Dienste dieselbe Konsole und systemd
-# beendete myboard-gui per SIGTERM (ExecMainStatus=15, Result=success,
+# Auf tty1 laeuft die Oberflaeche (Firefox-Kiosk, Xorg :0 vt1). Lief dort
+# zusaetzlich ein getty, beanspruchten zwei Dienste dieselbe Konsole und
+# systemd beendete die Oberflaeche per SIGTERM (ExecMainStatus=15, Result=success,
 # keine Neustarts) — der Bildschirm blieb schwarz, Xorg startete nie,
 # und es entstand nicht einmal ein Xorg.0.log. Von Hand funktionierte
 # derselbe Aufruf, weil dann kein Konflikt bestand.
@@ -158,19 +204,10 @@ IMAGE_INSTALL:append = " \
 	python3-pyserial \
 	watchdog \
 	network-pixy1000 \
-    	myboard-gui \
     	xserver-xorg \
     	xf86-input-evdev \
     	xf86-input-libinput \
     	xinit \
-    	qtbase \
-    	qtbase-plugins \
-    	xcb-util-cursor \
-    	xcb-util \
-    	xcb-util-image \
-    	xcb-util-keysyms \
-    	xcb-util-renderutil \
-    	xcb-util-wm \
     	libxcb \
     	libx11 \
     	libxext \

@@ -1,6 +1,6 @@
 SUMMARY = "Kiosk browser session for the MyBoard display"
 DESCRIPTION = "Startskript und X-Sitzung, um eine Webseite im Vollbild \
-anzuzeigen — anstelle der Qt-Oberflaeche. Verwendet Firefox (ESR, aus \
+anzuzeigen. Verwendet Firefox (ESR, aus \
 meta-browser/meta-firefox) im Kiosk-Modus und matchbox-window-manager; \
 letzterer wird gebraucht, weil ohne Window-Manager ein GTK-Fenster seine \
 Wunschgroesse behaelt und den Bildschirm nicht fuellt. Dazu Policies und \

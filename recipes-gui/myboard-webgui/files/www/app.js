@@ -1,4 +1,4 @@
-/* MyBoard Web-Oberflaeche - Bedienung wie myboard-gui (Qt).
+/* MyBoard Web-Oberflaeche (Mock-up).
  *
  * Tasten wie MainWindow::keyPressEvent: C/Esc -> Hauptmenue; 1-7 Seiten;
  * Pfeile: Wagenwahl, auf der DDS-Seite Meldung waehlen/blaettern, auf der
@@ -14,7 +14,7 @@ const MENUE = 0, DDS = 4, UPDATE = 5, SOFTKEYS = 7;
 let seite = MENUE;
 
 /* ------------------------------------------------------------ Skalierung */
-/* Wie m_scale in Qt: Basis 640x480, 1024x768 ergibt 1.6. Im Laptop-Fenster
+/* Skalierung: Basis 640x480, 1024x768 ergibt 1.6. Im Laptop-Fenster
    passt sich die Oberflaeche an, ohne das Seitenverhaeltnis zu aendern. */
 function skalieren() {
   const k = Math.min(innerWidth / 640, innerHeight / 480);
@@ -109,7 +109,7 @@ function canVerbinden() {
 canVerbinden();
 
 /* ------------------------------------------------------------ DDS */
-/* Wie die DDS-Seite in Qt (DDS_COLS, startDdsSeite, ddsPfeil,
+/* DDS-Seite (DDS_COLS, startDdsSeite, ddsPfeil,
    onDdsErgebnis): Seiten von DIA1 ueber idu2-mvb, schon geholte Seiten
    liefert der Dienst aus seinem Zwischenspeicher. */
 const DDS_COLS = [
@@ -306,7 +306,7 @@ $('#ja').addEventListener('click', updateStarten);
 $('#nein').addEventListener('click', () => { if (usbDa) zeigeSeite(MENUE); });
 
 /* ------------------------------------------------------------ Softkeys */
-/* Wie die Softkey-Seite in Qt: welche Softkeys es gibt, sagt idu2-mvb
+/* Softkey-Seite: welche Softkeys es gibt, sagt idu2-mvb
    (/api/softkeys, je nach Rolle IDU1/IDU2); ein Druck (/api/softkey) ist
    dort ein Puls auf dem Source-Port. Abgefragt wird nur, solange die Seite
    offen ist. */

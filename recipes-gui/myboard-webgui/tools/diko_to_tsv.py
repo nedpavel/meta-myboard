@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """diko_to_tsv.py — DIKO-XML (CAN-Matrix) -> kompakte TSV-Signaltabelle.
 
-Die myboard-GUI bettet die erzeugte TSV als Qt-Ressource ein (can_matrix.tsv)
-und dekodiert damit live empfangene CAN-Telegramme. Statt die 4.8-MB-XML auf
+Die Web-Oberflaeche (myboard-webgui-api) liest die erzeugte TSV
+(recipes-gui/myboard-webgui/files/can_matrix.tsv) und dekodiert damit live
+empfangene CAN-Telegramme. Statt die 4.8-MB-XML auf
 dem Board zu parsen, wird hier offline nur das Nötige extrahiert.
 
 Aufruf:

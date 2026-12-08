@@ -1,12 +1,12 @@
 #!/bin/sh
-# browser-start — zeigt eine Webseite im Vollbild, anstelle der Qt-Oberflaeche.
+# browser-start — zeigt eine beliebige Webseite im Vollbild, bis Ctrl+C.
 #
 #   browser-start                        -> http://localhost/
 #   browser-start http://10.0.0.5/x.php
 #
-# Qt-Oberflaeche und Browser koennen sich den Bildschirm nicht teilen
-# (beide wollen vt1), deshalb wird myboard-gui zuerst gestoppt.
-# Zurueck zur Oberflaeche:  systemctl start myboard-gui
+# Der Kiosk der Oberflaeche und dieser Browser koennen sich den Bildschirm
+# nicht teilen (beide wollen vt1), deshalb wird der Kiosk zuerst gestoppt.
+# Zurueck zur Oberflaeche:  oberflaeche icn   (bzw. oberflaeche web)
 set -e
 
 BROWSER_URL="${1:-http://localhost/}"
@@ -18,8 +18,8 @@ BROWSER_PROFILE=/var/lib/browser-kiosk
 export BROWSER_PROFILE
 mkdir -p "$BROWSER_PROFILE"
 
-echo "Stoppe myboard-gui ..."
-systemctl stop myboard-gui 2>/dev/null || true
+echo "Stoppe den Kiosk der Oberflaeche ..."
+systemctl stop icn-app-kiosk myboard-webgui-kiosk 2>/dev/null || true
 
 # Reste einer vorherigen X-Sitzung aufraeumen, sonst scheitert der Start
 # mit "Server is already active" oder einem belegten vt1. Nach pkill oder

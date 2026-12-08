@@ -1,4 +1,4 @@
-/* MyBoard Web-Oberflaeche - Aussehen wie myboard-gui (Qt).
+/* MyBoard Web-Oberflaeche - Aussehen der frueheren Qt-Oberflaeche nachgebildet.
  *
  * Masse wie im Qt-Code fuer die 640x480-Basis notiert (1px = 1 Basis-Pixel).
  * #app wird per CSS zoom auf das Fenster skaliert (1024x768 -> 1.6 wie px()

@@ -17,7 +17,7 @@
 #   rm /etc/X11/xorg.conf.d/20-modesetting.conf
 #   mv /etc/X11/xorg.conf.d/20-fbdev.conf.disabled \
 #      /etc/X11/xorg.conf.d/20-fbdev.conf
-#   systemctl restart myboard-gui
+#   systemctl restart icn-app-kiosk   (bzw. myboard-webgui-kiosk)
 
 Section "Device"
     Identifier "Framebuffer"

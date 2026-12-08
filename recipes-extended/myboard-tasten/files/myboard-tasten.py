@@ -5,7 +5,7 @@ Die 32 Tasten um den Bildschirm meldet der System-Controller als
 USB-Tastatur (INC-100 FW User Manual, 5.11 "Front panel keyboard"; Pixy
 1000 und INC-100 sind darin gleich). Der Dienst liest die Ereignisse
 direkt vom Kernel (/dev/input/event*), ohne die Tastatur zu greifen - die
-Qt-Oberflaeche bzw. Firefox bekommen jede Taste wie bisher.
+Firefox (Applikation bzw. Web-Oberflaeche) bekommt jede Taste wie bisher.
 
 Je Druck eine Zeile in icn.tasten, geschrieben sofort beim Druecken;
 beim Loslassen kommen losgelassen und dauer_ms dazu. Haelt man eine Taste,

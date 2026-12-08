@@ -6,13 +6,20 @@ Basis eines **Intel Atom E3845 (Bay Trail)**, Yocto-Maschine `intel-corei7-64`
 
 Enthält:
 
-- **`recipes-gui/myboard-gui`** — Qt6-Widgets-Kiosk-GUI (`myboard-gui`), Vollbild
-  auf einem 640×480-Panel unter „bare X" (ohne Window-Manager, fbdev-Treiber).
-  Inkl. USB-Stick-App-Update (Taste 5 → „Update App").
-- **`recipes-gui/myboard-webgui`** — dieselbe Oberfläche als Web-App unter
+- **`recipes-gui/myboard-webgui`** — die Mock-up-Bedienoberfläche als Web-App unter
   `http://<pixy>/gui/` (Firefox-Kiosk am Gerät oder Browser im Netz), mit dem
   Hintergrund-Dienst `myboard-webgui-api`. Umschalten mit
-  `oberflaeche web|qt` — siehe [dort](recipes-gui/myboard-webgui/README.md).
+  `oberflaeche icn|web` — siehe [dort](recipes-gui/myboard-webgui/README.md).
+- **`recipes-httpd/icn-app`** — die Applikation des Applikationsingenieurs
+  (PHP) unter `http://<pixy>/icn/` und ihr Firefox-Kiosk
+  (`icn-app-kiosk.service`, `oberflaeche icn`). Sie gehört dem Kunden und
+  liegt deshalb nicht im Layer, sondern in `~/Embedded/private/icn-app/`
+  (`ICN_APP_DIR` in `local.conf`, `index.php` zuoberst); fehlt sie, zeigt
+  `/icn/` eine Platzhalterseite. Welche Oberfläche nach dem Start läuft,
+  setzt `MYBOARD_OBERFLAECHE` (`icn` oder `web`) in `local.conf`; ohne
+  Applikation startet `web`. PHP findet MariaDB über `localhost`
+  (`php.ini` aus `myboard-lamp` setzt den Socket `/var/lib/mysql/mysql.sock`
+  und die Zeitzone Europe/Zurich).
 - **`recipes-graphics/browser-kiosk`, `recipes-browser/firefox`** — Firefox ESR
   im Kiosk-Modus (`browser-start <URL>`).
 - **`recipes-httpd/myboard-lamp`** — LAMP: Apache 2.4 (Port 80) mit PHP über
@@ -33,9 +40,15 @@ Enthält:
 - **`recipes-httpd/streamd`, `recipes-httpd/myboard-web`** — Datenstrom auf
   TCP-Port 9100 → MariaDB-Tabelle `icn.werte` (60 Transaktionen/s,
   höchstens 100 000 Zeilen), Anzeige unter `http://<pixy>/`.
-- **`recipes-extended/idu2-mvb`** — das Display am MVB, als IDU2 (Vorgabe) oder
-  mit `--rolle IDU1` als IDU1: Lebenszeichen, Prozessdaten, DDS-Abfrage an
-  DIA1. Optionen in `OPTIONEN` (`/etc/default/idu2-mvb`).
+- **`recipes-extended/idu2-mvb`** — das Display am MVB, als IDU2 oder IDU1:
+  Lebenszeichen, Prozessdaten, DDS-Abfrage an DIA1. Optionen in `OPTIONEN`
+  (`/etc/default/idu2-mvb`).
+  - Rolle: wählt die Applikation über `icn.display_id_selected.Display_ID`
+    (238 = IDU1, 240 = IDU2, 0 = keine Vorgabe → `--rolle`, Vorgabe IDU2).
+    idu2-mvb liest den Wert jede Sekunde, startet sich bei einer Änderung in
+    der neuen Rolle neu (exec) und merkt sie sich in
+    `/var/lib/idu2-mvb/rolle` für den nächsten Start. `--ohne-db-rolle`:
+    nur `--rolle`.
   - Prozessdaten: Die Sink-Ports der Rolle laut Busbeschreibung werden im
     Takt ihrer Zykluszeit gelesen (kein Interrupt, Polling, rund 300
     Lesungen/s). Die Werte stehen in der Tabelle des
@@ -46,7 +59,7 @@ Enthält:
     (`icn_datafields` ist InnoDB, also auf der CFast). Die Signalliste
     entsteht beim Bauen aus `~/Embedded/private/mvb-trak.txt` (siehe
     [SETUP.md](SETUP.md)).
-  - Softkeys: Seite 7 der Qt- und der Web-Oberfläche (Taste `7`) schickt die
+  - Softkeys: Seite 7 der Web-Oberfläche (Taste `7`) schickt die
     Befehle aus Port 492 (Türen-Test, Visiteur, Licht/HLK, Klima-Prüflauf)
     und die Lüfterbefehle als Puls von 1 s; die Liste liefert idu2-mvb
     (`softkeys`/`softkey` über den Socket), dazu die Rückmeldungen aus
@@ -105,7 +118,6 @@ cd ~/Embedded
 source openembedded-core/oe-init-build-env build
 bitbake myboard-image          # volles Image
 bitbake myboard-installer      # USB-Stick, der myboard-image auf die CFast schreibt
-bitbake myboard-gui            # nur die GUI (für NFS-Deploy)
 ```
 
 ## Installation auf die CFast (Installer-Stick)

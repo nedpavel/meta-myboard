@@ -5,7 +5,6 @@
 # nur seine Wunschgroesse, und auch --kiosk kann das Vollbild ohne
 # Window-Manager nicht anfordern. matchbox ist winzig und maximiert die
 # Anwendung automatisch — das ist der uebliche Weg fuer Kiosk-Betrieb. Die
-# Qt-Oberflaeche braucht ihn nicht, weil sie ihre Geometrie selbst setzt.
 matchbox-window-manager -use_titlebar no &
 
 # --kiosk: Vollbild ohne Leisten und Menues. --no-remote: kein Anschluss

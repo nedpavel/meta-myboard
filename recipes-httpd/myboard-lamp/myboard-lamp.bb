@@ -15,8 +15,15 @@ SRC_URI = " \
     file://myboard-db-setup \
     file://myboard-db-setup.service \
     file://myboard-lamp.tmpfiles \
+    file://php.ini \
 "
 S = "${UNPACKDIR}"
+
+# php.ini liest PHP nur aus dem beim Bauen festgelegten Verzeichnis
+# (--with-config-file-path im php-Rezept von meta-oe, ohne Scan-Verzeichnis).
+# Das php-Rezept legt dort selbst keine an, solange PACKAGECONFIG kein
+# apache2 enthaelt (mod_php) - hier also nur unsere.
+PHP_INI_DIR = "${sysconfdir}/php/apache2-php8"
 
 inherit allarch systemd
 
@@ -50,6 +57,10 @@ do_install() {
     install -d ${D}${sysconfdir}/my.cnf.d
     install -m 0644 ${UNPACKDIR}/myboard.cnf ${D}${sysconfdir}/my.cnf.d/
 
+    # MariaDB-Socket und Zeitzone fuer PHP-Anwendungen (siehe php.ini)
+    install -d ${D}${PHP_INI_DIR}
+    install -m 0644 ${UNPACKDIR}/php.ini ${D}${PHP_INI_DIR}/
+
     install -d ${D}${datadir}/myboard-lamp
     install -m 0644 ${UNPACKDIR}/db-setup.sql ${D}${datadir}/myboard-lamp/
     if [ -z "${ICN_SETUP_SQL}" ]; then
@@ -74,6 +85,7 @@ do_install() {
 FILES:${PN} = " \
     ${sysconfdir}/apache2/conf.d/00-myboard.conf \
     ${sysconfdir}/my.cnf.d/myboard.cnf \
+    ${PHP_INI_DIR}/php.ini \
     ${datadir}/myboard-lamp \
     ${libexecdir}/myboard-db-setup \
     ${systemd_system_unitdir}/myboard-db-setup.service \

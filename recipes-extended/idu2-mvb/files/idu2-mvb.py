@@ -10,6 +10,15 @@ Initialisierungszeit aus: der Controller laeuft schon, das Lebenszeichen
 auch. Als IDU1 nur, wenn kein echtes IDU1 am Bus haengt: sonst senden zwei
 Geraete auf denselben Ports.
 
+Die Rolle waehlt die Applikation: Display_ID in icn.display_id_selected
+(Zeile ID = 1; Werte laut icn_display_id: 238 = Lokfuehrer = IDU1,
+240 = Zugbegleiter = IDU2, 0 = keine). Der Dienst liest sie jede Sekunde;
+weicht sie von seiner Rolle ab, nimmt er das Geraet vom Bus und startet
+sich mit der neuen Rolle neu (exec, derselbe Prozess). Bei 0, ohne Zeile
+oder ohne Tabelle gilt --rolle (Vorgabe IDU2). Die zuletzt uebernommene
+Rolle steht in /var/lib/idu2-mvb/rolle und gilt beim naechsten Start, bis
+MariaDB antwortet. --ohne-db-rolle: nur --rolle.
+
 Lebenszeichen laut Busbeschreibung (MVB (trak).txt): IDU2-XMVBLifeSig auf
 Port 491 (4 Byte, Zyklus 256 ms) bzw. IDU1-XMVBLifeSig auf Port 481
 (8 Byte, 256 ms), CARD16 big-endian ab Byte 0, gelesen von FLG1N, FLG2N
@@ -61,8 +70,10 @@ Ein Thread liest die Zeilen der eigenen Source-Ports (Frame) alle
 in die Zeile geschrieben hat, hat es die Applikation geaendert. Die
 Hauptschleife setzt den Wert wie "setzen" und sendet den Port sofort;
 danach steht der gesendete Wert in der Zeile. Werte, die nicht gehen
-(Lebenszeichen, Wertebereich, keine ganze Zahl, NULL), ersetzt der Dienst
-gleich wieder durch den gesendeten Wert und meldet sie einmal im Journal.
+(Wertebereich, keine ganze Zahl, NULL), ersetzt der Dienst gleich wieder
+durch den gesendeten Wert und meldet sie einmal im Journal. Werte fuer das
+eigene Lebenszeichen (XMVBLifeSig der Rolle) uebergeht er still und
+ueberschreibt sie beim naechsten Senden des Ports.
 Eigene Aenderungen (Lebenszeichen, Puls, Socket) schreibt der Dienst nur,
 wenn die Zeile noch seinen letzten Stand hat - einen neueren Wert der
 Applikation ueberschreibt er nicht, er sendet ihn.
@@ -136,7 +147,11 @@ Optionen (auch ueber OPTIONEN in /etc/default/idu2-mvb):
     --ohne-dsw-md      MD-Bit im DSW nicht setzen
     --ef0              Messages ueber EF0 statt EF1 anmelden
     --takt S           Lebenszeichen alle S Sekunden erhoehen (Vorgabe 1)
-    --rolle IDU1|IDU2  Rolle am Bus (Vorgabe IDU2)
+    --rolle IDU1|IDU2  Rolle am Bus, wenn icn.display_id_selected keine
+                       vorgibt (0) oder nicht zu lesen ist (Vorgabe IDU2)
+    --ohne-db-rolle    Rolle nur aus --rolle, display_id_selected nicht lesen
+    --rolle-datei PFAD zuletzt uebernommene Rolle (Vorgabe
+                       /var/lib/idu2-mvb/rolle)
     --nur-lebenszeichen  nur den Port des Lebenszeichens senden, nicht die
                        weiteren Source-Ports der Rolle
     --wert NAME=WERT   Wert eines Source-Signals (mehrfach), z. B.
@@ -186,6 +201,15 @@ SOCK = "/run/idu2-mvb.sock"
 DB_SOCK = "/var/lib/mysql/mysql.sock"
 SIGNALE = "/usr/share/idu2-mvb/mvb-signale.tsv"
 WERTE = "/etc/idu2-mvb/quellen.conf"
+# Rolle aus der Datenbank: die Display-ID, die die Applikation waehlt -
+# icn.display_id_selected, Spalte Display_ID, Zeile ID = 1. Werte laut
+# Tabelle icn_display_id des Applikationsingenieurs: 0 = keine (dann gilt
+# --rolle), 238 = Lokfuehrer, 240 = Zugbegleiter - zugleich die
+# Geraeteadressen von IDU1 und IDU2.
+DISPLAY_ROLLE = {238: "IDU1", 240: "IDU2"}
+# zuletzt aus der Tabelle uebernommene Rolle, fuer den naechsten Start
+# (bevor MariaDB antwortet); fehlt die Datei, gilt --rolle
+ROLLE_DATEI = "/var/lib/idu2-mvb/rolle"
 DIA1_ADDR = 0x2E
 ABFRAGE_TIMEOUT = 15.0
 
@@ -209,7 +233,7 @@ ROLLEN = {
     "IDU2": (0xF0, (491, 4, 256), ((492, 8, 256), (498, 16, 1024))),
 }
 
-# Softkeys der Bedienoberflaeche (Seite "Softkeys" in Qt und Web): Gruppe,
+# Softkeys der Bedienoberflaeche (Seite "Softkeys" der Web-Oberflaeche): Gruppe,
 # dann je Taste das Source-Signal ohne Rollen-Praefix und die Beschriftung
 # ("\n" bricht um). Die Oberflaeche zeigt nur, was die Rolle sendet - IDU2
 # alle Gruppen, IDU1 nur die Luefter. Jeder Druck ist ein Puls
@@ -483,7 +507,8 @@ def parse_args(argv):
          "db_socket": DB_SOCK, "rolle": "IDU2", "pd": True,
          "signale": SIGNALE, "werte": [], "werte_datei": WERTE,
          "softkey_dauer": 1.0, "db_takt": 0.02, "bild_warten": BILD_WARTEN,
-         "md_takt": MD_TAKT, "md_takt_dds": MD_TAKT_DDS}
+         "md_takt": MD_TAKT, "md_takt_dds": MD_TAKT_DDS,
+         "db_rolle": True, "rolle_datei": ROLLE_DATEI, "rolle_start": None}
     i = 1
     while i < len(argv):
         a = argv[i]
@@ -554,6 +579,17 @@ def parse_args(argv):
             if o["rolle"] not in ROLLEN:
                 log("--rolle muss IDU1 oder IDU2 sein")
                 sys.exit(2)
+        elif a == "--rolle-start":      # intern: Neustart nach Rollenwechsel
+            i += 1
+            o["rolle_start"] = argv[i].upper()
+            if o["rolle_start"] not in ROLLEN:
+                log("--rolle-start muss IDU1 oder IDU2 sein")
+                sys.exit(2)
+        elif a == "--ohne-db-rolle":
+            o["db_rolle"] = False
+        elif a == "--rolle-datei":
+            i += 1
+            o["rolle_datei"] = argv[i]
         elif a == "--ohne-pd":
             o["pd"] = False
         elif a == "--signale":
@@ -588,6 +624,83 @@ def db_verbinden(pymysql, sock, autocommit=False):
         unix_socket=sock, database="icn", charset="utf8mb4",
         user=pwd.getpwuid(os.geteuid()).pw_name, autocommit=autocommit,
         connect_timeout=5, read_timeout=10, write_timeout=10)
+
+
+def rolle_lesen(pfad):
+    """Zuletzt aus der Tabelle uebernommene Rolle oder None."""
+    try:
+        with open(pfad, encoding="ascii") as f:
+            r = f.read().strip().upper()
+    except (OSError, UnicodeError):
+        return None
+    return r if r in ROLLEN else None
+
+
+def rolle_merken(pfad, rolle):
+    """Rolle fuer den naechsten Start merken; None: Datei entfernen (dann
+    gilt --rolle)."""
+    try:
+        if rolle is None:
+            os.unlink(pfad)
+        else:
+            os.makedirs(os.path.dirname(pfad) or ".", exist_ok=True)
+            with open(pfad + ".neu", "w", encoding="ascii") as f:
+                f.write(rolle + "\n")
+            os.replace(pfad + ".neu", pfad)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        log("Rolle nicht gemerkt (%s): %s" % (pfad, e.strerror))
+
+
+class RolleAusDb:
+    """Rolle, die die Applikation waehlt: Display_ID in
+    icn.display_id_selected (Zeile ID = 1), jede Sekunde gelesen - eigener
+    Thread, eigene Verbindung. wunsch ist (Rolle, aus_tabelle): aus_tabelle
+    False, wenn die Tabelle keine Rolle vorgibt (0, keine Zeile, keine
+    Tabelle, unbekannter Wert) - dann gilt die Ersatzrolle (--rolle). None,
+    solange MariaDB noch nicht geantwortet hat; faellt sie aus, bleibt der
+    letzte Stand."""
+
+    TAKT = 1.0
+    SQL = "SELECT Display_ID FROM display_id_selected WHERE ID = 1"
+
+    def __init__(self, pymysql, sock, ersatz):
+        self.pymysql = pymysql
+        self.sock = sock
+        self.ersatz = ersatz
+        self.wunsch = None
+        threading.Thread(target=self.laufen, name="rolle-db",
+                         daemon=True).start()
+
+    def laufen(self):
+        db, gemeldet = None, None
+        while True:
+            try:
+                if db is None:
+                    db = db_verbinden(self.pymysql, self.sock, autocommit=True)
+                with db.cursor() as c:
+                    try:
+                        c.execute(self.SQL)
+                        zeile = c.fetchone()
+                        wert = zeile[0] if zeile else None
+                    except self.pymysql.err.ProgrammingError:
+                        wert = None             # Tabelle fehlt
+                rolle = DISPLAY_ROLLE.get(wert)
+                if rolle is None and wert not in (None, 0) and gemeldet != wert:
+                    log("icn.display_id_selected: Display_ID %s unbekannt "
+                        "(0, 238 oder 240) - es gilt die Rolle %s"
+                        % (wert, self.ersatz))
+                    gemeldet = wert
+                self.wunsch = (rolle, True) if rolle else (self.ersatz, False)
+            except Exception:
+                if db is not None:
+                    try:
+                        db.close()
+                    except Exception:
+                        pass
+                    db = None
+            time.sleep(self.TAKT)
 
 
 def db_zeit(sec):
@@ -1443,10 +1556,20 @@ class Quellen:
         geschrieben hat (PdVonDb, Rohwert nach Type); liefert einen
         Fehlertext oder None. Der Port geht in jedem Fall gleich hinaus -
         PdDb schreibt dabei die Zeile nach, einen abgewiesenen Wert mit dem
-        gueltigen zurueck."""
+        gueltigen zurueck.
+
+        Ausnahme: das eigene Lebenszeichen (XMVBLifeSig der Rolle). Das
+        fuehrt der Dienst selbst; manche Applikationen schreiben es aus
+        ihrer eigenen Logik trotzdem mit. Solche Werte werden still
+        uebergangen - keine Meldung, kein zusaetzliches Senden. PdDb kennt
+        den Wert der Applikation (app_wert) und ueberschreibt ihn beim
+        naechsten regulaeren Senden des Ports (hoechstens ein Zyklus,
+        256 ms) mit dem gesendeten."""
         s = self.signale[name]
         if self.db:
             self.db.app_wert(name, value)
+        if s["port"] == self.ls_port and s["byte"] < 2:
+            return None
         try:
             w = wert_aus_value(s, value)
         except (ValueError, TypeError) as e:
@@ -1822,7 +1945,17 @@ def main():
 
     mvb = Mvb(fd)
     wert = 0
-    rolle = o["rolle"]
+    # Rolle: nach einem Wechsel die neue, sonst die zuletzt aus
+    # icn.display_id_selected uebernommene, sonst --rolle (Vorgabe IDU2).
+    # Sobald MariaDB antwortet, gilt die Tabelle (RolleAusDb).
+    rolle, herkunft = o["rolle"], "--rolle bzw. Vorgabe"
+    if o["rolle_start"]:
+        rolle, herkunft = o["rolle_start"], "icn.display_id_selected"
+    elif o["db"] and o["db_rolle"]:
+        gemerkt = rolle_lesen(o["rolle_datei"])
+        if gemerkt:
+            rolle, herkunft = gemerkt, ("zuletzt aus icn.display_id_selected, "
+                                        "%s" % o["rolle_datei"])
     adresse, (ls_port, ls_laenge, ls_zyklus), weitere = ROLLEN[rolle]
 
     # Signale der Rolle: Inhalt der Source-Ports, Sink-Ports, Datenbank
@@ -1921,6 +2054,22 @@ def main():
            "EF1" if o["ef1"] else "EF0",
            ", dazu " + "/".join(str(p) for p, _, _ in weitere) if o["alle"]
            else "", o["socket"]))
+    rolle_db = None
+    if o["db"] and o["db_rolle"]:
+        pm = pd_db.pymysql if pd_db else None
+        if pm is None:
+            try:
+                import pymysql as pm
+            except ImportError:
+                pm = None
+        if pm is not None:
+            rolle_db = RolleAusDb(pm, o["db_socket"], o["rolle"])
+    log("Rolle %s (%s)%s" % (
+        rolle, herkunft,
+        "; folgt icn.display_id_selected (238 = IDU1, 240 = IDU2, 0 = %s)"
+        % o["rolle"] if rolle_db else "; Wechsel nur ueber --rolle"))
+    rolle_stand = None          # zuletzt verarbeiteter Wunsch aus der Tabelle
+    wechsel = None              # neue Rolle: aufraeumen und neu starten
     if pd_db:
         log("Prozessdaten: %d Sink-Ports mit %d Signalen, im Takt ihrer "
             "Zykluszeit gelesen, und %d gesendete Signale - geaenderte "
@@ -2048,7 +2197,7 @@ def main():
     naechster = time.time() + o["takt"]
     letzte_meldung = time.time()
     md["naechste"] = time.time()
-    while not stop["jetzt"]:
+    while not stop["jetzt"] and wechsel is None:
         bald = min(quellen.naechste(), naechster, md["naechste"])
         if pd and pd.faellig:
             bald = min(bald, pd.naechste())
@@ -2094,6 +2243,19 @@ def main():
                 abgewiesen[name] = grund
             else:
                 abgewiesen.pop(name, None)
+
+        # Rolle aus icn.display_id_selected: merken und bei Bedarf wechseln
+        wunsch = rolle_db.wunsch if rolle_db else None
+        if wunsch is not None and wunsch != rolle_stand:
+            rolle_stand = wunsch
+            neu, aus_tabelle = wunsch
+            rolle_merken(o["rolle_datei"], neu if aus_tabelle else None)
+            if neu != rolle:
+                log("Rolle %s laut icn.display_id_selected%s (bisher %s) - "
+                    "idu2-mvb startet in der neuen Rolle neu"
+                    % (neu, "" if aus_tabelle else " (keine Vorgabe: --rolle)",
+                       rolle))
+                wechsel = neu
 
         # Empfangene Message-Frames leer lesen - auch ohne Abfrage, sonst
         # laeuft der Ring des Treibers ueber. Fester Takt (md_takt_dds,
@@ -2160,6 +2322,19 @@ def main():
             pass
     os.close(fd)
     log("beendet, letztes Lebenszeichen %04X" % wert)
+    if wechsel:
+        # derselbe Prozess (systemd sieht keinen Abbruch) mit denselben
+        # Optionen, nur der neuen Rolle; Geraet, Sockets und Verbindungen
+        # sind geschlossen bzw. werden beim exec geschlossen (O_CLOEXEC)
+        argv, i = [], 1
+        while i < len(sys.argv):
+            if sys.argv[i] == "--rolle-start":
+                i += 2
+                continue
+            argv.append(sys.argv[i])
+            i += 1
+        os.execv(sys.executable,
+                 [sys.executable, sys.argv[0]] + argv + ["--rolle-start", wechsel])
     return 0
 
 

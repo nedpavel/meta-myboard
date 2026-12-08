@@ -1,16 +1,13 @@
 SUMMARY = "Web-Oberflaeche des Bediendisplays (Firefox) und ihr Hintergrund-Dienst"
-DESCRIPTION = "Dieselbe Bedienoberflaeche wie myboard-gui, als HTML/JavaScript \
+DESCRIPTION = "Die Mock-up-Bedienoberflaeche als HTML/JavaScript \
 unter /gui/ (Apache) - am Geraet im Firefox-Kiosk und ueber das Netz. Der \
 Dienst myboard-webgui-api (127.0.0.1:8081, Apache /api/) liest CAN, fragt \
 DDS ueber idu2-mvb ab und spielt Updates der Web-App vom USB-Stick ein. \
 Das Paket myboard-webgui-kiosk startet Firefox mit /gui/ auf dem \
-Bildschirm; es ist nicht aktiviert - umschalten mit 'oberflaeche web|qt'."
+Bildschirm; eingeschaltet wird es vom Image (MYBOARD_OBERFLAECHE) oder \
+mit 'oberflaeche web' (zurueck: 'oberflaeche icn')."
 LICENSE = "MIT"
 LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
-
-# Signaltabelle und Wagenbilder stammen aus der Qt-App - eine Quelle fuer
-# beide Oberflaechen, keine Kopie im Layer
-FILESEXTRAPATHS:prepend := "${THISDIR}/../myboard-gui/files/src:"
 
 SRC_URI = " \
     file://myboard-webgui-api.py \
@@ -33,8 +30,8 @@ PACKAGES =+ "${PN}-kiosk"
 SYSTEMD_PACKAGES = "${PN} ${PN}-kiosk"
 SYSTEMD_SERVICE:${PN} = "myboard-webgui-api.service"
 SYSTEMD_AUTO_ENABLE:${PN} = "enable"
-# Qt bleibt die Oberflaeche beim Booten; der Kiosk wird nur per
-# 'oberflaeche web' eingeschaltet
+# Was nach dem Booten laeuft, setzt das Image (MYBOARD_OBERFLAECHE,
+# myboard-image.bb); am Geraet 'oberflaeche icn|web'
 SYSTEMD_SERVICE:${PN}-kiosk = "myboard-webgui-kiosk.service"
 SYSTEMD_AUTO_ENABLE:${PN}-kiosk = "disable"
 

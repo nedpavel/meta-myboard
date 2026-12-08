@@ -1,37 +1,56 @@
 #!/bin/sh
 # oberflaeche — waehlt die Bedienoberflaeche auf dem Bildschirm. Die Wahl
-# bleibt ueber einen Neustart erhalten (systemctl enable/disable).
+# bleibt ueber einen Neustart erhalten (systemctl enable/disable); die
+# Vorgabe im Image setzt MYBOARD_OBERFLAECHE (myboard-image.bb).
 #
-#   oberflaeche web      Web-Oberflaeche im Firefox-Kiosk (http://localhost/gui/)
-#   oberflaeche qt       Qt-Oberflaeche myboard-gui (Vorgabe im Image)
+#   oberflaeche icn      Applikation des Applikationsingenieurs im Firefox-Kiosk
+#                        (http://localhost/icn/, Paket icn-app)
+#   oberflaeche web      Web-Oberflaeche (Mock-up) im Firefox-Kiosk (http://localhost/gui/)
 #   oberflaeche status   was gerade eingestellt ist und laeuft
 #
-# Die Web-Oberflaeche ist ueber das Netz immer erreichbar
-# (http://<pixy>/gui/), egal was hier eingestellt ist.
+# Beide Web-Oberflaechen sind ueber das Netz immer erreichbar
+# (http://<pixy>/icn/, http://<pixy>/gui/), egal was hier eingestellt ist.
+
+# Dienste, die den Bildschirm belegen (alle Xorg :0 vt1, schliessen sich aus)
+BILDSCHIRM="icn-app-kiosk myboard-webgui-kiosk"
+
+da() {
+    [ -n "$(systemctl list-unit-files "$1.service" --no-legend 2>/dev/null)" ]
+}
 
 status() {
-    for u in myboard-gui myboard-webgui-kiosk myboard-webgui-api; do
+    for u in $BILDSCHIRM myboard-webgui-api; do
+        da "$u" || continue
         printf '%-22s %-9s %s\n' "$u" "$(systemctl is-enabled $u.service 2>/dev/null)" \
             "$(systemctl is-active $u.service 2>/dev/null)"
     done
 }
 
+waehle() {
+    if ! da "$1"; then
+        echo "$1.service ist auf diesem Geraet nicht installiert" >&2
+        exit 1
+    fi
+    for u in $BILDSCHIRM; do
+        [ "$u" = "$1" ] && continue
+        da "$u" && systemctl disable --now "$u.service"
+    done
+    systemctl enable --now "$1.service"
+    status
+}
+
 case "$1" in
-web)
-    systemctl disable --now myboard-gui.service
-    systemctl enable --now myboard-webgui-kiosk.service
-    status
+icn)
+    waehle icn-app-kiosk
     ;;
-qt)
-    systemctl disable --now myboard-webgui-kiosk.service
-    systemctl enable --now myboard-gui.service
-    status
+web)
+    waehle myboard-webgui-kiosk
     ;;
 status|"")
     status
     ;;
 *)
-    echo "Aufruf: oberflaeche web|qt|status" >&2
+    echo "Aufruf: oberflaeche icn|web|status" >&2
     exit 2
     ;;
 esac

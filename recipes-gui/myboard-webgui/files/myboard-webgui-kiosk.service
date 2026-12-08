@@ -2,11 +2,11 @@
 Description=MyBoard Web-Oberflaeche im Firefox-Kiosk
 After=systemd-user-sessions.service apache2.service myboard-webgui-api.service
 Wants=apache2.service myboard-webgui-api.service
-# Bildschirm und tty1 gehoeren entweder der Qt-Oberflaeche oder diesem
-# Kiosk (beide: Xorg :0 vt1). Conflicts wirkt in beide Richtungen.
-# Umschalten mit 'oberflaeche web|qt'.
-Conflicts=myboard-gui.service getty@tty1.service
-After=myboard-gui.service getty@tty1.service
+# Bildschirm und tty1 gehoeren genau einer Oberflaeche: diesem Kiosk oder
+# dem Kiosk der Applikation (icn-app-kiosk; beide Xorg :0 vt1).
+# Conflicts wirkt in beide Richtungen. Umschalten mit 'oberflaeche icn|web'.
+Conflicts=icn-app-kiosk.service getty@tty1.service
+After=icn-app-kiosk.service getty@tty1.service
 
 [Service]
 Environment=BROWSER_URL=http://localhost/gui/

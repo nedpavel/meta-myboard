@@ -1,6 +1,6 @@
-# tty1 gehoert der Qt-Oberflaeche (Xorg :0 vt1). Laeuft dort zusaetzlich
-# ein getty, beanspruchen zwei Dienste dieselbe Konsole und systemd
-# beendet myboard-gui per SIGTERM — schwarzer Bildschirm.
+# tty1 gehoert der Oberflaeche (Firefox-Kiosk, Xorg :0 vt1). Laeuft dort
+# zusaetzlich ein getty, beanspruchen zwei Dienste dieselbe Konsole und
+# systemd beendet die Oberflaeche per SIGTERM — schwarzer Bildschirm.
 #
 # Die kleine Nummer sorgt dafuer, dass diese Regel vor 90-systemd.preset
 # greift; systemd wertet Preset-Dateien in numerischer Reihenfolge aus und

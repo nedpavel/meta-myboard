@@ -4,7 +4,7 @@ After=network-online.target
 Wants=network-online.target
 
 [Mount]
-What=192.168.1.202:/srv/nfs/myboard-dev
+What=192.168.10.202:/srv/nfs/myboard-dev
 Where=/mnt/dev
 Type=nfs
 Options=vers=3,rw,soft,nofail,_netdev

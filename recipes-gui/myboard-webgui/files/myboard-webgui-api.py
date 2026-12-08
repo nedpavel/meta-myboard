@@ -18,9 +18,9 @@ Apache reicht /api/ an ihn weiter (127.0.0.1:8081).
     POST /api/update      Web-App vom USB-Stick einspielen
     GET  /api/info        Angaben fuer die Info-Seite
 
-CAN wie myboard-gui (CanReader, CanMatrix, canopenDescribe): can0 roh, eine
+CAN wie die fruehere Qt-Oberflaeche (CanReader, CanMatrix, canopenDescribe): can0 roh, eine
 Zeile je Matrix-Signal, sonst je CAN-ID eine graue CANopen-/Hex-Zeile; die
-Texte sind dieselben. Anders als die Qt-App versucht der Dienst can0 alle
+Texte sind dieselben. Anders als die fruehere Qt-App versucht der Dienst can0 alle
 5 s erneut, falls es beim Start noch fehlt.
 
 Update: im Wurzelverzeichnis des Sticks ein *.tar.gz, das www/index.html
@@ -59,8 +59,8 @@ VERSION = "1.0"
 CAN_ERR_FLAG, CAN_EFF_FLAG = 0x20000000, 0x80000000
 CAN_EFF_MASK, CAN_SFF_MASK = 0x1FFFFFFF, 0x000007FF
 SSE_TAKT = 0.25         # hoechstens 4 Pakete/s je Browser
-DDS_TIMEOUT = 60.0      # wie DdsClient (TIMEOUT_MS)
-SOFTKEY_TIMEOUT = 3.0   # wie iduAnfrage in Qt
+DDS_TIMEOUT = 60.0      # Wartezeit auf eine DDS-Antwort
+SOFTKEY_TIMEOUT = 3.0   # Wartezeit auf idu2-mvb bei Softkeys
 UPDATE_MNT = "/mnt/usb-update"
 
 
@@ -145,7 +145,7 @@ class CanMatrix:
 
 
 def qround64(v):
-    # qRound64 von Qt: ab ,5 vom Nullpunkt weg
+    # runden wie qRound64: ab ,5 vom Nullpunkt weg
     return int(v + 0.5) if v >= 0.0 else int(v - 0.5)
 
 
@@ -380,7 +380,7 @@ def dds_abfrage(sock_pfad, seite, neu):
 
 
 def idu_anfrage(sock_pfad, anfrage, timeout):
-    """Eine Anfrage an idu2-mvb wie DdsClient bzw. iduAnfrage in Qt: eine
+    """Eine Anfrage an idu2-mvb: eine
     JSON-Zeile hin, die erste Zeile zurueck."""
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
